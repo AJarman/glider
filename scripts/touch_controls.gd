@@ -11,6 +11,7 @@ const LOOK_RANGE := 140.0
 const INK := Color(0.05, 0.06, 0.1, 0.45)
 const RIM := Color(1, 1, 1, 0.75)
 const CRIMSON := Color(0.78, 0.05, 0.13, 0.75)
+const FONT := preload("res://assets/fonts/DelaGothicOne-Regular.ttf")
 const STICK_ACTIONS := ["left", "right", "up", "down"]
 const LOOK_ACTIONS := ["look_left", "look_right", "look_up", "look_down"]
 
@@ -210,7 +211,7 @@ func _apply_look() -> void:
 
 
 func draw_pad(c: Control) -> void:
-	var font := ThemeDB.fallback_font
+	var font: Font = FONT
 	var s := c.size
 	# The stick: where the thumb went down, or a ghost to show where it lives.
 	var base := _stick_origin if _stick_index != -1 else Vector2(200.0, s.y - 170.0)

@@ -11,18 +11,18 @@ const CRIMSON := Color(0.78, 0.05, 0.13)
 const INK := Color(0.05, 0.06, 0.1)
 const DIM_TITLE := 0.35
 const DIM_PAUSE := 0.6
-## Action, keyboard, gamepad. {names} fill in from the connected pad.
+## Action, keyboard, gamepad, touch. {names} fill in from the connected pad.
 const CONTROLS := [
-	["Push / speed up", "W or UP", "Stick or D-pad up"],
-	["Steer / roll", "A D or LEFT RIGHT", "Stick or D-pad left, right"],
-	["Pull up (hold to loop)", "S or DOWN", "Stick or D-pad down"],
-	["Wings", "SPACE", "{wings} or shoulder buttons"],
-	["Choose spins (score x1 to x5)", "A D or LEFT RIGHT", "Stick or D-pad left, right"],
-	["Skip / next / spin", "ENTER or SPACE", "{next}"],
-	["Change flier", "C", "{flier}"],
-	["Look around", "I J K L", "Right stick"],
-	["Retry round", "R", "{retry}"],
-	["Pause", "ESC or P", "{pause}"],
+	["Push / speed up", "W or UP", "Stick or D-pad up", "Left thumb up"],
+	["Steer / roll", "A D or LEFT RIGHT", "Stick or D-pad left, right", "Left thumb left, right"],
+	["Pull up (hold to loop)", "S or DOWN", "Stick or D-pad down", "Left thumb down"],
+	["Wings", "SPACE", "{wings} or shoulder buttons", "WINGS button"],
+	["Choose spins (score x1 to x5)", "A D or LEFT RIGHT", "Stick or D-pad left, right", "Left thumb left, right"],
+	["Skip / next / spin", "ENTER or SPACE", "{next}", "GO button"],
+	["Change flier", "C", "{flier}", "FLIER button"],
+	["Look around", "I J K L", "Right stick", "Drag right side"],
+	["Retry round", "R", "{retry}", "RETRY button"],
+	["Pause", "ESC or P", "{pause}", "II button"],
 ]
 
 var game: Node
@@ -73,6 +73,9 @@ func _ready() -> void:
 
 	_title = _screen(root)
 	_label(_title, "GLIDER", 132, Color.WHITE, 22)
+	var build := _build_tag()
+	if build != "":
+		_label(_title, build, 22, Color(1, 0.85, 0.3), 6)
 	_rule(_title)
 	_title_list = _list(_title)
 	_button(_title_list, "START", _on_start)
@@ -397,6 +400,16 @@ func _fill_controls() -> void:
 	for c in _grid.get_children():
 		_grid.remove_child(c)
 		c.queue_free()
+	# Phones and tablets have neither keyboard nor pad, so just the touch column.
+	if hud.touch:
+		_grid.columns = 2
+		_cell("", Color.WHITE)
+		_cell("TOUCH", Color(1, 0.95, 0.4))
+		for row: Array in CONTROLS:
+			_cell(row[0], Color.WHITE)
+			_cell(row[3], Color.WHITE)
+		return
+	_grid.columns = 3
 	var names: Dictionary = hud.pad_names()
 	var pad_on: bool = hud.gamepad
 	_cell("", Color.WHITE)
@@ -456,6 +469,18 @@ func _list(parent: Control) -> VBoxContainer:
 	v.add_theme_constant_override("separation", 10)
 	parent.add_child(v)
 	return v
+
+
+## Builds from any branch but main say so on the title, e.g. "DEV · 1a2b3c4".
+## CI writes build_info.txt as "<branch> <commit>"; local runs have none.
+func _build_tag() -> String:
+	var f := FileAccess.open("res://build_info.txt", FileAccess.READ)
+	if f == null:
+		return ""
+	var parts := f.get_as_text().strip_edges().split(" ", false)
+	if parts.is_empty() or parts[0] == "main" or parts[0] == "master":
+		return ""
+	return " · ".join(PackedStringArray([parts[0].to_upper()] + Array(parts.slice(1))))
 
 
 func _label(parent: Control, text: String, size: int, color: Color, outline: int) -> Label:

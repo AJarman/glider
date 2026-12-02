@@ -45,7 +45,7 @@ func _ready() -> void:
 
 func _next_track() -> void:
 	_track = (_track + 1) % MUSIC.size()
-	_music.stream = load("res://assets/music/%s.mp3" % MUSIC[_track])
+	_music.stream = load("res://assets/music/%s.ogg" % MUSIC[_track])
 	_music.play()
 
 

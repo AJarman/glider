@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, dev]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -46,15 +46,42 @@ jobs:
       - name: Import assets
         run: ~/godot/godot --headless --path . --import
 
-      - name: Export
+      - name: Export desktop
         run: |
-          mkdir -p build/web build/windows build/macos
-          ~/godot/godot --headless --path . --export-release "Web" build/web/index.html
+          mkdir -p build/windows build/macos
           ~/godot/godot --headless --path . --export-release "Windows" build/windows/Glider.exe
           ~/godot/godot --headless --path . --export-release "macOS" build/macos/Glider.zip
-          test -f build/web/index.pck
           test -f build/windows/Glider.exe
           test -f build/macos/Glider.zip
+
+      # One Pages site with both builds: main at the root, the dev branch at
+      # /dev/. Either branch pushing rebuilds both, so neither goes missing.
+      # Pull requests just build what they're on, at the root.
+      - name: Export web
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          export_web() { # <checkout dir> <branch> <output dir>
+            echo "$2 $(git -C "$1" rev-parse --short HEAD)" > "$1/build_info.txt"
+            mkdir -p "$3"
+            ~/godot/godot --headless --path "$1" --import
+            ~/godot/godot --headless --path "$1" --export-release "Web" "$PWD/$3/index.html"
+            test -f "$3/index.pck"
+          }
+          if [ "$EVENT" = push ] && [ "$REF_NAME" = main -o "$REF_NAME" = master -o "$REF_NAME" = dev ]; then
+            for b in main dev; do
+              out=build/web; [ $b = dev ] && out=build/web/dev
+              if [ $b = "$REF_NAME" ]; then
+                export_web . $b $out
+              elif git fetch --depth=1 origin $b; then
+                git worktree add -q ../$b FETCH_HEAD
+                export_web ../$b $b $out
+              fi
+            done
+          else
+            export_web . "$REF_NAME" build/web
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
