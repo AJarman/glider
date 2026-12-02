@@ -35,6 +35,8 @@ class WindArrow extends Control:
 const KEYBOARD_HELP := "Ramp: W push · A/D steer      Air: {wings} wings · S pull up (hold to loop) · W push · A/D roll      {retry} retry      {pause} pause"
 const GAMEPAD_HELP := "Stick or D-pad: up push · left/right steer · down pull up      Right stick look      {wings} wings      {retry} retry      {pause} pause"
 const KEYBOARD_NAMES := {"wings": "SPACE", "next": "ENTER", "flier": "C", "retry": "R", "pause": "ESC"}
+const TOUCH_HELP := "Left thumb: up push · sides steer · down pull up      Right thumb drag: look      {wings} button: wings"
+const TOUCH_NAMES := {"wings": "WINGS", "next": "GO", "flier": "FLIER", "retry": "RETRY", "pause": "II"}
 ## Godot numbers buttons by position, so only the printed labels differ.
 const PAD_NAMES := {
 	"xbox": {"wings": "A", "next": "A", "flier": "Y", "retry": "VIEW", "pause": "MENU"},
@@ -282,6 +284,8 @@ class RouletteWheel extends Control:
 
 
 var gamepad := false
+## On-screen touch controls are in use (phones and tablets).
+var touch := false
 var _pad_device := 0
 var round_label: Label
 var score_label: Label
@@ -453,19 +457,31 @@ func _ready() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey:
+	if event is InputEventScreenTouch:
+		set_touch(true)
+	elif event is InputEventKey:
+		set_touch(false)
 		_set_gamepad(false)
 	elif event is InputEventJoypadButton:
+		set_touch(false)
 		_pad_device = event.device
 		_set_gamepad(true)
 	# Triggers are left out: some pads report them at rest as fully negative.
 	elif event is InputEventJoypadMotion and event.axis <= JOY_AXIS_RIGHT_Y and absf(event.axis_value) > 0.5:
+		set_touch(false)
 		_pad_device = event.device
 		_set_gamepad(true)
 
 
 func _on_joy_connection_changed(_device: int, connected: bool) -> void:
 	_set_gamepad(connected or not Input.get_connected_joypads().is_empty())
+
+
+func set_touch(value: bool) -> void:
+	if value == touch:
+		return
+	touch = value
+	_refresh_prompts()
 
 
 func _set_gamepad(value: bool) -> void:
@@ -486,12 +502,19 @@ func pad_names() -> Dictionary:
 
 ## Fills in {next}, {wings} and the like for whichever device is in use.
 func prompt(text: String) -> String:
-	return text.format(pad_names() if gamepad else KEYBOARD_NAMES)
+	return text.format(_names())
+
+
+func _names() -> Dictionary:
+	if touch:
+		return TOUCH_NAMES
+	return pad_names() if gamepad else KEYBOARD_NAMES
 
 
 func _refresh_prompts() -> void:
-	var names := pad_names() if gamepad else KEYBOARD_NAMES
-	help.text = (GAMEPAD_HELP if gamepad else KEYBOARD_HELP).format(names)
+	var names := _names()
+	var text := TOUCH_HELP if touch else (GAMEPAD_HELP if gamepad else KEYBOARD_HELP)
+	help.text = text.format(names)
 	sub_banner.text = _sub_text.format(names)
 
 

@@ -13,6 +13,7 @@ const TargetScript := preload("res://scripts/target.gd")
 const MenuScript := preload("res://scripts/menu.gd")
 const ScoreCode := preload("res://scripts/score_code.gd")
 const Rumble := preload("res://scripts/rumble.gd")
+const TouchScript := preload("res://scripts/touch_controls.gd")
 
 const RIPPLE_GAP := 0.1
 const SPIN_TIME := 2.5
@@ -151,6 +152,11 @@ func _ready() -> void:
 	menu.game = self
 	menu.hud = hud
 	add_child(menu)
+
+	var touch := TouchScript.new()
+	touch.game = self
+	touch.hud = hud
+	add_child(touch)
 
 	if autoplay:
 		hud.visible = true
