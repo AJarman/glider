@@ -23,6 +23,7 @@ pointing/emulate_mouse_from_touch=true
 
 common/physics_ticks_per_second=60
 common/physics_interpolation=true
+2d/physics_engine="Dummy"
 3d/default_gravity=12.0
 
 [rendering]

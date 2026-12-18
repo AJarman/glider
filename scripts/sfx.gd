@@ -69,15 +69,22 @@ func _fetch_music() -> void:
 	var url: String = str(JavaScriptBridge.eval("new URL('%s', location.href).href" % MUSIC_PACK))
 	var http := HTTPRequest.new()
 	http.process_mode = Node.PROCESS_MODE_ALWAYS
-	http.download_file = _saved_pack() + ".part"
+	# Big reads, so the download isn't held back by the frame rate.
+	http.download_chunk_size = 1 << 20
 	add_child(http)
-	http.request_completed.connect(func(result: int, code: int, _h: PackedStringArray, _b: PackedByteArray) -> void:
+	http.request_completed.connect(func(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
 		http.queue_free()
 		if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 			push_warning("Music pack download failed (%d, HTTP %d)" % [result, code])
-			DirAccess.remove_absolute(_saved_pack() + ".part")
 			return
-		DirAccess.rename_absolute(_saved_pack() + ".part", _saved_pack())
+		# Written and closed here, so it's whole and (on the web) saved to the
+		# device's storage before it's used.
+		var f := FileAccess.open(_saved_pack(), FileAccess.WRITE)
+		if f == null:
+			push_warning("Music pack could not be saved")
+			return
+		f.store_buffer(body)
+		f.close()
 		_mount_music())
 	if http.request(url) != OK:
 		push_warning("Music pack download could not start")

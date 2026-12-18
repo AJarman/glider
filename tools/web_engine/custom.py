@@ -67,3 +67,12 @@ module_raycast_enabled = "no"
 module_regex_enabled = "no"
 module_zip_enabled = "no"
 module_objectdb_profiler_enabled = "no"
+
+# Whole engine areas the game doesn't touch.
+disable_advanced_gui = "yes"  # dialogs, rich text, code editors, trees...
+disable_physics_2d = "yes"
+disable_navigation_2d = "yes"
+disable_navigation_3d = "yes"
+disable_xr = "yes"
+brotli = "no"  # only for WOFF2 fonts; ours is TTF
+minizip = "no"  # ZIP packs; the game uses .pck
