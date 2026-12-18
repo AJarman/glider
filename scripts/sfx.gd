@@ -4,6 +4,11 @@ extends Node
 const VOICES := 10
 const MUSIC := ["midnight_cruiser", "empty_stretch", "detour"]
 const MUSIC_VOLUME := 0.14
+## On the web the music ships as its own pack, fetched once play has begun so
+## the game starts sooner, then kept on the device for later visits.
+## Bump the version whenever the music changes, so phones fetch it again.
+const MUSIC_PACK := "music.pck"
+const MUSIC_PACK_VERSION := 1
 const SOUNDS := [
 	"tick", "step", "taiko", "ready", "yoo", "go", "launch", "wings", "skim", "splash",
 	"crash", "boom", "beep", "score", "perfect", "miss", "modifier", "kira",
@@ -40,7 +45,53 @@ func _ready() -> void:
 	_music.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(_music)
 	_track = randi() % MUSIC.size()
+	if _has_music():
+		_next_track()
+	else:
+		_fetch_music()
+
+
+func _has_music() -> bool:
+	return ResourceLoader.exists("res://assets/music/%s.ogg" % MUSIC[0])
+
+
+func _saved_pack() -> String:
+	return "user://music-%d.pck" % MUSIC_PACK_VERSION
+
+
+## Loads the music pack from the device if it's there, else downloads it next
+## to the page. No music is better than a stall, so failures are just logged.
+func _fetch_music() -> void:
+	if FileAccess.file_exists(_saved_pack()) and _mount_music():
+		return
+	if not OS.has_feature("web"):
+		return
+	var url: String = str(JavaScriptBridge.eval("new URL('%s', location.href).href" % MUSIC_PACK))
+	var http := HTTPRequest.new()
+	http.process_mode = Node.PROCESS_MODE_ALWAYS
+	http.download_file = _saved_pack() + ".part"
+	add_child(http)
+	http.request_completed.connect(func(result: int, code: int, _h: PackedStringArray, _b: PackedByteArray) -> void:
+		http.queue_free()
+		if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+			push_warning("Music pack download failed (%d, HTTP %d)" % [result, code])
+			DirAccess.remove_absolute(_saved_pack() + ".part")
+			return
+		DirAccess.rename_absolute(_saved_pack() + ".part", _saved_pack())
+		_mount_music())
+	if http.request(url) != OK:
+		push_warning("Music pack download could not start")
+
+
+func _mount_music() -> bool:
+	# Don't replace files: the pack also carries its own copies of the
+	# project's caches, which must not override the game's.
+	if not ProjectSettings.load_resource_pack(_saved_pack(), false) or not _has_music():
+		push_warning("Music pack is unreadable; it will be fetched again")
+		DirAccess.remove_absolute(_saved_pack())
+		return false
 	_next_track()
+	return true
 
 
 func _next_track() -> void:

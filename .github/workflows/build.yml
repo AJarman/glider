@@ -43,6 +43,31 @@ jobs:
             templates/macos.zip \
             -d "$target"
 
+      # The web build uses a slimmed-down engine with only the modules the game
+      # needs (tools/web_engine). It takes a while to compile, so it's cached
+      # and only rebuilt when the Godot version or that config changes.
+      - name: Cache slim web engine
+        id: slim-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/slim-web-template.zip
+          key: slim-web-${{ env.GODOT_VERSION }}-${{ hashFiles('tools/web_engine/**') }}
+
+      - name: Set up Emscripten
+        if: steps.slim-cache.outputs.cache-hit != 'true'
+        uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: 4.0.11
+
+      - name: Build slim web engine
+        if: steps.slim-cache.outputs.cache-hit != 'true'
+        run: |
+          pip install scons
+          tools/web_engine/build.sh "$GODOT_VERSION" ~/slim-web-template.zip
+
+      - name: Use slim web engine
+        run: cp ~/slim-web-template.zip ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/web_nothreads_release.zip
+
       - name: Import assets
         run: ~/godot/godot --headless --path . --import
 
@@ -68,6 +93,11 @@ jobs:
             ~/godot/godot --headless --path "$1" --import
             ~/godot/godot --headless --path "$1" --export-release "Web" "$PWD/$3/index.html"
             test -f "$3/index.pck"
+            # The music downloads separately, once the game has started.
+            if grep -q 'name="Web Music"' "$1/export_presets.cfg"; then
+              ~/godot/godot --headless --path "$1" --export-pack "Web Music" "$PWD/$3/music.pck"
+              test -f "$3/music.pck"
+            fi
           }
           if [ "$EVENT" = push ] && [ "$REF_NAME" = main -o "$REF_NAME" = master -o "$REF_NAME" = dev ]; then
             for b in main dev; do
