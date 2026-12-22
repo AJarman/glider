@@ -25,6 +25,11 @@ var _track := 0
 func _ready() -> void:
 	for n in SOUNDS:
 		_streams[n] = load("res://assets/sfx/%s.wav" % n)
+		# The web build plays effects as browser samples, decoding each one in
+		# full the first time it's played, which stalls the game mid-flight.
+		# Doing them all now moves that to loading time.
+		if OS.has_feature("web"):
+			AudioServer.register_stream_as_sample(_streams[n])
 	for i in VOICES:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -36,6 +41,9 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		p.stream = s
 		p.volume_linear = 0.0
+		# Streamed too: their pitch and volume change every frame, and as web
+		# samples they were being decoded afresh every few seconds.
+		p.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 		add_child(p)
 		p.play()
 		_loops[n] = p
@@ -43,6 +51,9 @@ func _ready() -> void:
 	_music.volume_linear = MUSIC_VOLUME
 	_music.finished.connect(_next_track)
 	_music.process_mode = Node.PROCESS_MODE_ALWAYS
+	# Streamed as it plays. As a browser sample (the web default) each track
+	# would first be decoded whole: hundreds of MB, too much for a phone.
+	_music.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 	add_child(_music)
 	_track = randi() % MUSIC.size()
 	if _has_music():
