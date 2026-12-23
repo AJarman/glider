@@ -28,6 +28,9 @@ const CONTROLS := [
 var game: Node
 var hud: Node
 var _dim: ColorRect
+## Shades the left of the screen behind the title menu; the crash reel plays
+## on the right.
+var _title_shade: TextureRect
 var _title: Control
 var _title_list: VBoxContainer
 var _pause: Control
@@ -71,7 +74,24 @@ func _ready() -> void:
 	_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_dim)
 
+	_title_shade = TextureRect.new()
+	_title_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_title_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title_shade.stretch_mode = TextureRect.STRETCH_SCALE
+	var shade := GradientTexture2D.new()
+	shade.width = 256
+	shade.height = 4
+	shade.gradient = Gradient.new()
+	shade.gradient.offsets = PackedFloat32Array([0.0, 0.4, 0.62])
+	shade.gradient.colors = PackedColorArray([Color(INK, 0.7), Color(INK, 0.55), Color(INK, 0.0)])
+	_title_shade.texture = shade
+	root.add_child(_title_shade)
+
 	_title = _screen(root)
+	# Down the left, leaving the right of the screen for the crash reel.
+	_title.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	_title.grow_horizontal = Control.GROW_DIRECTION_END
+	_title.offset_left = 72.0
 	_label(_title, "GLIDER", 132, Color.WHITE, 22)
 	var build := _build_tag()
 	if build != "":
@@ -367,6 +387,8 @@ func _open_controls() -> void:
 	_controls.visible = true
 	_title.visible = false
 	_pause.visible = false
+	_title_shade.visible = false
+	_dim.visible = true
 	_back.grab_focus()
 
 
@@ -383,7 +405,8 @@ func _show(screen: Control) -> void:
 	_setup.visible = screen == _setup
 	_results.visible = screen == _results
 	_controls.visible = false
-	_dim.visible = screen != null
+	_dim.visible = screen != null and screen != _title
+	_title_shade.visible = screen == _title
 
 
 func _on_joy_connection_changed(device: int, connected: bool) -> void:

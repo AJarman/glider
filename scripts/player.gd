@@ -174,6 +174,20 @@ func reset(pos: Vector3) -> void:
 	reset_physics_interpolation()
 
 
+## Puts the flier in mid-dive, wings shut, for the title screen's crash reel.
+func throw(pos: Vector3, vel: Vector3) -> void:
+	reset(pos)
+	velocity = vel
+	mode = Mode.AIR
+	has_launched = true
+	att = Basis.looking_at(vel.normalized(), Vector3.UP)
+	# Already in the dive pose, not swinging into it from standing.
+	visual_root.quaternion = Quaternion(att)
+	_prone = 1.0
+	body.set_pose("swan")
+	reset_physics_interpolation()
+
+
 func release() -> void:
 	mode = Mode.GROUND
 	velocity = Vector3.FORWARD * 3.0

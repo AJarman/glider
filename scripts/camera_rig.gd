@@ -30,6 +30,14 @@ func start_tour(at: Vector3, look: Vector3) -> void:
 	_tour_look = global_position + -global_basis.z * 20.0
 
 
+## Cuts straight to a fixed shot, with no easing in from the last one.
+func cut(at: Vector3, look: Vector3) -> void:
+	tour = [at, look]
+	global_position = at
+	_tour_look = look
+	look_at(look, Vector3.UP)
+
+
 func shake(amount: float) -> void:
 	_shake = maxf(_shake, amount)
 
@@ -55,8 +63,9 @@ func _process(delta: float) -> void:
 	if tour != null:
 		global_position = global_position.lerp(tour[0], 1.0 - exp(-3.0 * delta))
 		_tour_look = _tour_look.lerp(tour[1], 1.0 - exp(-4.5 * delta))
-		h_offset = 0.0
-		v_offset = 0.0
+		_shake *= exp(-5.0 * delta)
+		h_offset = randf_range(-_shake, _shake)
+		v_offset = randf_range(-_shake, _shake)
 		if global_position.distance_to(_tour_look) > 0.5:
 			look_at(_tour_look, Vector3.UP)
 		return

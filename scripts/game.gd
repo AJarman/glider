@@ -14,6 +14,7 @@ const MenuScript := preload("res://scripts/menu.gd")
 const ScoreCode := preload("res://scripts/score_code.gd")
 const Rumble := preload("res://scripts/rumble.gd")
 const TouchScript := preload("res://scripts/touch_controls.gd")
+const AttractScript := preload("res://scripts/attract.gd")
 
 const RIPPLE_GAP := 0.1
 const SPIN_TIME := 2.5
@@ -49,6 +50,7 @@ var mods: ModifiersScript
 var sfx: SfxScript
 var blur: MotionBlurScript
 var menu: MenuScript
+var attract: AttractScript
 var sun: DirectionalLight3D
 var marker: MeshInstance3D
 var env: Environment
@@ -153,6 +155,13 @@ func _ready() -> void:
 	menu.hud = hud
 	add_child(menu)
 
+	attract = AttractScript.new()
+	attract.game = self
+	attract.player = player
+	attract.cam = cam
+	attract.level = level
+	add_child(attract)
+
 	var touch := TouchScript.new()
 	touch.game = self
 	touch.hud = hud
@@ -211,6 +220,7 @@ func _setup_input() -> void:
 ## off the targets first unless it's skipped.
 func start_game(roster: Array, game_rounds: int, flyby := true) -> void:
 	get_tree().paused = false
+	attract.stop()
 	rounds = game_rounds
 	hud.visible = true
 	players = []
@@ -220,6 +230,7 @@ func start_game(roster: Array, game_rounds: int, flyby := true) -> void:
 	turn = 0
 	blood.clear()
 	sfx.play("taiko")
+	player.body.set_look(players[0].look)
 	if flyby:
 		_start_flyby()
 	else:
@@ -301,6 +312,7 @@ func quit_to_title() -> void:
 	hud.show_banner("", "", Color.WHITE, 0.0)
 	hud.visible = false
 	menu.show_title()
+	attract.start()
 
 
 ## The roulette and the final score have no round to go back to.
@@ -558,7 +570,8 @@ func _process(delta: float) -> void:
 	_update_gusts()
 	mods.update(delta, cam.global_position)
 	_update_audio(delta)
-	blur.update(cam, player.focus_velocity(), delta)
+	# The crash reel's camera stands still, so nothing streams past it.
+	blur.update(cam, Vector3.ZERO if state == State.TITLE else player.focus_velocity(), delta)
 	_update_blood_trail()
 
 
@@ -732,7 +745,7 @@ func _update_hud() -> void:
 
 
 func _update_marker() -> void:
-	var show := player.mode == PlayerScript.Mode.AIR and player.has_launched
+	var show := player.mode == PlayerScript.Mode.AIR and player.has_launched and state != State.TITLE
 	marker.visible = show
 	if not show:
 		return
@@ -772,6 +785,8 @@ func _update_atmosphere() -> void:
 
 
 func _on_launched() -> void:
+	if state == State.TITLE:
+		return
 	if autoplay: print("launch v=%.1f pos=%s" % [player.velocity.length(), player.global_position])
 	state = State.FLIGHT
 	state_time = 0.0
@@ -783,6 +798,8 @@ func _on_launched() -> void:
 
 
 func _on_touched_down(_col: Object) -> void:
+	if state == State.TITLE:
+		return
 	var thump := clampf(player.velocity.length() / 30.0, 0.2, 1.0)
 	Rumble.pulse(0.3 * thump, thump, 0.25)
 	if autoplay: print("touchdown v=%s flight=%.1fs" % [player.velocity, state_time])
@@ -855,6 +872,10 @@ func _on_crashed(at: Vector3, normal: Vector3, vel: Vector3) -> void:
 	var severity := clampf((vel.length() - player.crash_speed) / 35.0, 0.0, 1.0)
 	blood.crash(at, normal, vel, severity)
 	sfx.play("crash", 0.08)
+	if state == State.TITLE:
+		_bleeding = true
+		_trail_last = at
+		return  # The crash reel: no buzzing the phone on the menu.
 	hud.impact(0.8 + severity * 0.8)
 	cam.shake(0.25 + severity * 0.5)
 	Rumble.pulse(0.6 + severity * 0.4, 0.6 + severity * 0.4, 0.3 + severity * 0.3)
@@ -864,6 +885,8 @@ func _on_crashed(at: Vector3, normal: Vector3, vel: Vector3) -> void:
 
 
 func _on_settled() -> void:
+	if state == State.TITLE:
+		return
 	# Score where the ragdoll's torso came to rest.
 	var p := player.focus()
 	var base := 0
@@ -892,6 +915,8 @@ func _on_settled() -> void:
 
 
 func _on_splashed() -> void:
+	if state == State.TITLE:
+		return
 	if autoplay: print("splash pos=%s t=%.1f" % [player.global_position, state_time])
 	level.add_ripple(player.global_position, 1.0)
 	state = State.RESULT
@@ -904,6 +929,8 @@ func _on_splashed() -> void:
 
 
 func _on_skimmed() -> void:
+	if state == State.TITLE:
+		return
 	if autoplay: print("skim v=%.1f pos=%s" % [player.velocity.length(), player.global_position])
 	hud.show_banner("SKIM!", "", Color(0.7, 0.95, 1.0), 0.4, 0.5)
 	sfx.play("skim", 0.08)
