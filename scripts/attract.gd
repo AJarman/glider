@@ -21,14 +21,16 @@ const SHOTS := [
 ## (as a share of the distance to it).
 const FRAME := 0.42
 ## Seconds of flight in shot before the impact.
-const LEAD := 0.95
-## Seconds on the wreckage before the next cut.
-const HOLD := 2.6
+const LEAD := 1.3
+## Seconds on the wreckage before the next shot.
+const HOLD := 4.5
 ## The last moments before impact play slowed right down, for this long (real
 ## seconds) from SLOW_AT before the hit.
-const SLOW := 0.3
-const SLOW_AT := 0.28
-const SLOW_FOR := 1.1
+const SLOW := 0.2
+const SLOW_AT := 0.35
+const SLOW_FOR := 2.4
+## Each shot fades up from, and back down to, dark over this long.
+const FADE := 0.5
 
 var game: Node
 var player: PlayerScript
@@ -44,12 +46,22 @@ var _slowed := false
 var _impact := Vector3.ZERO
 var _cam_at := Vector3.ZERO
 var _right := Vector3.RIGHT
+var _fade: ColorRect
 
 
 func _ready() -> void:
 	# Steer the flier before it moves each step.
 	process_physics_priority = -10
 	player.crashed.connect(_on_crashed)
+	# Under the menu, over the world.
+	var layer := CanvasLayer.new()
+	layer.layer = 1
+	add_child(layer)
+	_fade = ColorRect.new()
+	_fade.color = Color(0.05, 0.06, 0.1, 0.0)
+	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(_fade)
 
 
 func start() -> void:
@@ -62,6 +74,7 @@ func stop() -> void:
 	if not active:
 		return
 	active = false
+	_fade.color.a = 0.0
 	Engine.time_scale = 1.0
 	player.input_override = null
 
@@ -146,8 +159,9 @@ func _process(delta: float) -> void:
 		look.y = minf(look.y, _impact.y + 3.0)
 	cam.tour = [_cam_at, _framed(look)]
 
-	var done := _time - _crash_time > HOLD if _crash_time >= 0.0 else _time > LEAD + 2.0
-	if done:
+	var end := _crash_time + HOLD if _crash_time >= 0.0 else LEAD + 2.5
+	_fade.color.a = clampf(maxf(1.0 - _time / FADE, (_time - (end - FADE)) / FADE), 0.0, 1.0)
+	if _time > end:
 		_next()
 
 

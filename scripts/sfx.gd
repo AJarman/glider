@@ -8,7 +8,7 @@ const MUSIC_VOLUME := 0.14
 ## the game starts sooner, then kept on the device for later visits.
 ## Bump the version whenever the music changes, so phones fetch it again.
 const MUSIC_PACK := "music.pck"
-const MUSIC_PACK_VERSION := 1
+const MUSIC_PACK_VERSION := 2
 ## Fallback when the browser won't keep files: the web build's in-memory /tmp.
 const MUSIC_TEMP := "/tmp/glider-music.pck"
 const SOUNDS := [
@@ -75,10 +75,17 @@ func _saved_pack() -> String:
 ## Loads the music pack from the device if it's there, else downloads it next
 ## to the page. No music is better than a stall, so failures are just logged.
 func _fetch_music() -> void:
-	if FileAccess.file_exists(_saved_pack()) and _mount_music():
-		return
+	# Earlier versions could leave a half-written copy behind: never reuse one.
+	for v in MUSIC_PACK_VERSION:
+		if v > 0:
+			DirAccess.remove_absolute("user://music-%d.pck" % v)
+	if FileAccess.file_exists(_saved_pack()):
+		print("Music: using the copy saved on this device")
+		if _mount_music():
+			return
 	if not OS.has_feature("web"):
 		return
+	print("Music: downloading")
 	var url: String = str(JavaScriptBridge.eval("new URL('%s', location.href).href" % MUSIC_PACK))
 	var http := HTTPRequest.new()
 	http.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -114,7 +121,7 @@ func _mount_music(path := "") -> bool:
 		path = _saved_pack()
 	# Don't replace files: the pack also carries its own copies of the
 	# project's caches, which must not override the game's.
-	if not ProjectSettings.load_resource_pack(path, false) or not _has_music():
+	if not ProjectSettings.load_resource_pack(path, false) or not _tracks_load():
 		push_warning("Music pack at %s is unreadable; it will be fetched again" % path)
 		DirAccess.remove_absolute(path)
 		return false
@@ -122,9 +129,22 @@ func _mount_music(path := "") -> bool:
 	return true
 
 
+## Every track is in the pack and opens, not just listed.
+func _tracks_load() -> bool:
+	for n in MUSIC:
+		var s := load("res://assets/music/%s.ogg" % n) as AudioStream
+		if s == null or s.get_length() <= 0.0:
+			return false
+	return true
+
+
 func _next_track() -> void:
 	_track = (_track + 1) % MUSIC.size()
 	_music.stream = load("res://assets/music/%s.ogg" % MUSIC[_track])
+	if _music.stream == null:
+		push_warning("Music: %s would not load" % MUSIC[_track])
+		return
+	print("Music: playing %s" % MUSIC[_track])
 	_music.play()
 
 
