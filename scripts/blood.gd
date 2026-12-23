@@ -46,9 +46,22 @@ func splat(pos: Vector3, normal: Vector3, along: Vector3, length: float, width: 
 	var d: Node3D = _flat_splat(length, width) if RenderingServer.get_current_rendering_method() == "gl_compatibility" else _decal(length, width)
 	add_child(d)
 	d.global_transform = mark
+	# Ride along with whatever it landed on, so a moving deck carries it.
+	var under := _surface(pos, normal)
+	if under:
+		d.reparent(under)
 	_splats.append(d)
 	if _splats.size() > MAX_SPLATS:
-		_splats.pop_front().queue_free()
+		var old: Node3D = _splats.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()
+
+
+## The body under a splat, if there is one.
+func _surface(pos: Vector3, normal: Vector3) -> Node3D:
+	var q := PhysicsRayQueryParameters3D.create(pos + normal * 0.5, pos - normal * 0.6, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return hit.collider as Node3D if hit and hit.collider is Node3D else null
 
 
 ## The Compatibility renderer has no decals, so the web build lays down a quad.
@@ -142,5 +155,6 @@ func _spray(pos: Vector3, direction: Vector3, severity: float) -> CPUParticles3D
 
 func clear() -> void:
 	for d in _splats:
-		d.queue_free()
+		if is_instance_valid(d):
+			d.queue_free()
 	_splats.clear()
