@@ -91,6 +91,9 @@ func _fetch_music() -> void:
 	http.process_mode = Node.PROCESS_MODE_ALWAYS
 	# Big reads, so the download isn't held back by the frame rate.
 	http.download_chunk_size = 1 << 20
+	# The browser already unpacks a compressed download (GitHub Pages
+	# compresses this one), and Godot unpacking it again fails.
+	http.accept_gzip = false
 	add_child(http)
 	http.request_completed.connect(func(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
 		http.queue_free()
