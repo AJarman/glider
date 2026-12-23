@@ -9,6 +9,8 @@ const MUSIC_VOLUME := 0.14
 ## Bump the version whenever the music changes, so phones fetch it again.
 const MUSIC_PACK := "music.pck"
 const MUSIC_PACK_VERSION := 1
+## Fallback when the browser won't keep files: the web build's in-memory /tmp.
+const MUSIC_TEMP := "/tmp/glider-music.pck"
 const SOUNDS := [
 	"tick", "step", "taiko", "ready", "yoo", "go", "launch", "wings", "skim", "splash",
 	"crash", "boom", "beep", "score", "perfect", "miss", "modifier", "kira",
@@ -89,24 +91,32 @@ func _fetch_music() -> void:
 			push_warning("Music pack download failed (%d, HTTP %d)" % [result, code])
 			return
 		# Written and closed here, so it's whole and (on the web) saved to the
-		# device's storage before it's used.
-		var f := FileAccess.open(_saved_pack(), FileAccess.WRITE)
-		if f == null:
-			push_warning("Music pack could not be saved")
-			return
-		f.store_buffer(body)
-		f.close()
-		_mount_music())
+		# device's storage before it's used. Where the browser won't store it
+		# (private windows, a full disk), keep it in memory for this visit.
+		if not (_write(_saved_pack(), body) and _mount_music()):
+			if not (_write(MUSIC_TEMP, body) and _mount_music(MUSIC_TEMP)):
+				push_warning("Music pack could not be loaded"))
 	if http.request(url) != OK:
 		push_warning("Music pack download could not start")
 
 
-func _mount_music() -> bool:
+func _write(path: String, data: PackedByteArray) -> bool:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_buffer(data)
+	f.close()
+	return FileAccess.file_exists(path)
+
+
+func _mount_music(path := "") -> bool:
+	if path == "":
+		path = _saved_pack()
 	# Don't replace files: the pack also carries its own copies of the
 	# project's caches, which must not override the game's.
-	if not ProjectSettings.load_resource_pack(_saved_pack(), false) or not _has_music():
-		push_warning("Music pack is unreadable; it will be fetched again")
-		DirAccess.remove_absolute(_saved_pack())
+	if not ProjectSettings.load_resource_pack(path, false) or not _has_music():
+		push_warning("Music pack at %s is unreadable; it will be fetched again" % path)
+		DirAccess.remove_absolute(path)
 		return false
 	_next_track()
 	return true
