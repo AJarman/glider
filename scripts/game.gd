@@ -913,7 +913,8 @@ func _on_settled() -> void:
 	var base := 0
 	for t in level.targets:
 		base = maxi(base, t.score_at(p))
-	var score := (base + _flip_points) * round_mult
+	# Flips are only banked by finishing on a target.
+	var score := (base + (_flip_points if base > 0 else 0)) * round_mult
 	if autoplay: print("settled score=%d flips=%d x%d pos=%s" % [base, _flip_points, round_mult, p])
 	_cur().total += score
 	# A body stuck on by the Magnet rides along, so its target can keep moving.
@@ -933,7 +934,7 @@ func _on_settled() -> void:
 		var joy := clampf(base / 300.0, 0.2, 1.0)
 		Rumble.pulse(joy, joy * 0.6, 0.2 + joy * 0.5)
 	elif _flip_points > 0:
-		hud.show_banner("+%d" % score, "Off target  ·  " + _flip_text(), Color(0.8, 0.85, 1.0), 0.0)
+		hud.show_banner("MISS", "Off target  ·  " + _flips_lost_text(), Color(0.8, 0.85, 1.0), 0.0)
 		sfx.play("miss")
 	else:
 		hud.show_banner("MISS", "Off target", Color(0.8, 0.85, 1.0), 0.0)
@@ -943,6 +944,11 @@ func _on_settled() -> void:
 ## "3 flips +200"
 func _flip_text() -> String:
 	return "%d flip%s +%d" % [_flips, "" if _flips == 1 else "s", _flip_points]
+
+
+## "3 flips lost"
+func _flips_lost_text() -> String:
+	return "%d flip%s lost" % [_flips, "" if _flips == 1 else "s"]
 
 
 func _on_kraken_rose(at: Vector3) -> void:
@@ -1001,10 +1007,9 @@ func _on_splashed() -> void:
 	state = State.RESULT
 	state_time = 0.0
 	cam.orbit = true
-	# Flips still count, even if the landing was wet.
-	_cur().total += _flip_points * round_mult
+	# No landing, no flips.
 	_refresh_status()
-	var sub := "Into the drink…" if _flip_points == 0 else "Into the drink…  ·  " + _flip_text()
+	var sub := "Into the drink…" if _flip_points == 0 else "Into the drink…  ·  " + _flips_lost_text()
 	hud.show_banner("SPLASH!", sub, Color(0.7, 0.92, 1.0), 1.5, 0.7)
 	sfx.play("splash", 0.06)
 	Rumble.pulse(0.5, 0.4, 0.4)
