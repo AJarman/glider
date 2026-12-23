@@ -48,15 +48,16 @@ const FUSE_MIN := 22.0
 const FUSE_MAX := 45.0
 const SHOCK_SPEED := 90.0
 const SHOCK_RANGE := 95.0
-const SHARD_COUNT := 120
+const SHARD_COUNT := 360
 ## Only these big chunks can take the wings; the rest of the junk just bumps.
-const HEAVY_SHARDS := 24
-const SHAPE_COUNT := 6
+const HEAVY_SHARDS := 28
+const SHAPE_COUNT := 1
 const PER_SHAPE := SHARD_COUNT / SHAPE_COUNT
 const BUFFER_STRIDE := 16  # 12 for the transform, 4 for the colour.
+## Plain casing metal, with a few still glowing hot.
 const SHARD_COLORS := [
-	Color(0.85, 0.12, 0.1), Color(1.0, 0.75, 0.1), Color(0.1, 0.7, 0.75), Color(0.95, 0.3, 0.7),
-	Color(0.35, 0.8, 0.3), Color(0.25, 0.35, 0.9), Color(0.92, 0.92, 0.95), Color(0.3, 0.3, 0.34),
+	Color(0.22, 0.23, 0.26), Color(0.32, 0.33, 0.36), Color(0.45, 0.45, 0.48), Color(0.28, 0.24, 0.22),
+	Color(1.0, 0.55, 0.15),
 ]
 const SHARD_SPEED_MIN := 28.0
 const SHARD_SPEED_MAX := 58.0
@@ -351,41 +352,16 @@ func _update_shocks(delta: float) -> void:
 
 
 func _shard_meshes() -> Array[Mesh]:
-	var plate := PrismMesh.new()
-	plate.size = Vector3(1.3, 3.2, 0.45)
-	var slab := BoxMesh.new()
-	slab.size = Vector3(1.8, 0.35, 1.1)
-	var pipe := CylinderMesh.new()
-	pipe.top_radius = 0.3
-	pipe.bottom_radius = 0.3
-	pipe.height = 2.6
-	pipe.radial_segments = 8
-	pipe.rings = 1
-	var spike := CylinderMesh.new()
-	spike.top_radius = 0.0
-	spike.bottom_radius = 0.55
-	spike.height = 2.4
-	spike.radial_segments = 6
-	spike.rings = 1
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.55
-	ring.outer_radius = 1.05
-	ring.rings = 12
-	ring.ring_segments = 6
-	var lump := SphereMesh.new()
-	lump.radius = 0.8
-	lump.height = 1.6
-	lump.radial_segments = 6
-	lump.rings = 3
+	# One plain chunk of casing, in lots of sizes and spins.
+	var chunk := BoxMesh.new()
+	chunk.size = Vector3(1.3, 0.45, 0.9)
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
-	mat.metallic = 0.45
-	mat.roughness = 0.35
+	mat.metallic = 0.3
+	mat.roughness = 0.5
 	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
-	var meshes: Array[Mesh] = [plate, slab, pipe, spike, ring, lump]
-	for m in meshes:
-		m.surface_set_material(0, mat)
-	return meshes
+	chunk.surface_set_material(0, mat)
+	return [chunk]
 
 
 func _throw_shards(at: Vector3) -> void:
@@ -415,7 +391,7 @@ func _throw_shards(at: Vector3) -> void:
 		var dir := Vector3(cos(ang), 0, sin(ang)) * sqrt(1.0 - y * y) + Vector3.UP * y
 		cloud.pos[i] = at
 		cloud.vel[i] = dir * randf_range(SHARD_SPEED_MIN, SHARD_SPEED_MAX)
-		cloud.size[i] = randf_range(0.9, 1.1) if i < HEAVY_SHARDS else randf_range(0.25, 0.5)
+		cloud.size[i] = randf_range(0.9, 1.1) if i < HEAVY_SHARDS else randf_range(0.2, 0.45)
 		cloud.paint(i, SHARD_COLORS[randi() % SHARD_COLORS.size()])
 	_clouds.append(cloud)
 

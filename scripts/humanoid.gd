@@ -346,6 +346,16 @@ func _build_pack(rest: Dictionary) -> void:
 	wing_r = _wing(pack, 1.0)
 
 
+## Bitten in half: "top" keeps the body from the waist up, "legs" keeps the
+## hips and legs; the rest of the skin collapses away to nothing.
+var cut := ""
+const CUT_AWAY := {
+	"top": ["hip_l", "kn_l", "hip_r", "kn_r"],
+	"legs": ["spine", "neck", "sh_l", "el_l", "sh_r", "el_r"],
+}
+const GONE := Vector3.ONE * 0.001
+
+
 func _sync_bones() -> void:
 	var src := joints if follow.is_empty() else follow
 	var to_skel := _skeleton.global_transform.affine_inverse()
@@ -358,7 +368,13 @@ func _sync_bones() -> void:
 	for n in BONES:
 		var body: Node3D = src[n]
 		var x := to_skel * (body.get_global_transform_interpolated() if body is RigidBody3D else body.global_transform)
-		_skeleton.set_bone_global_pose(_bone_ids[n], Transform3D(x.basis.orthonormalized() * _bone_offsets[n], x.origin))
+		var b: Basis = x.basis.orthonormalized() * _bone_offsets[n]
+		if cut != "" and n in CUT_AWAY[cut]:
+			b = b.scaled_local(GONE)
+		_skeleton.set_bone_global_pose(_bone_ids[n], Transform3D(b, x.origin))
+	if cut == "top":
+		var pelvis := _skeleton.get_bone_global_pose(_pelvis_bone)
+		_skeleton.set_bone_global_pose(_pelvis_bone, Transform3D(pelvis.basis.scaled_local(GONE), pelvis.origin))
 
 
 func _wing(parent: Node3D, s: float) -> Node3D:
@@ -391,6 +407,8 @@ func _build_poses() -> void:
 	poses["swan_sleek"] = sym.call(Vector3(0.05, 0, 0.16), Vector3(0.05, 0, 0), Vector3(0, 0, 0.0), Vector3(0, 0, 0), Vector3(0.12, 0, 0), Vector3(0.55, 0, 0), 0.42)
 	poses["glide_sleek"] = sym.call(Vector3(3.05, 0, 0.1), Vector3.ZERO, Vector3(0, 0, 0.0), Vector3(0, 0, 0), Vector3.ZERO, Vector3(0.6, 0, 0), 0.42)
 	poses["struggle"] = sym.call(Vector3(2.3, 0, 0.5), Vector3(0.5, 0, 0), Vector3(0.35, 0, 0.12), Vector3(-0.6, 0, 0), Vector3.ZERO, Vector3(-0.45, 0, 0), 0.42)
+	# Balled up for a fast tumble: knees hugged to the chest, chin down.
+	poses["tumble_tuck"] = sym.call(Vector3(0.45, 0, -0.3), Vector3(0.7, 0, 0), Vector3(2.35, 0, 0.06), Vector3(-2.55, 0, 0), Vector3(-0.55, 0, 0), Vector3(0.45, 0, 0), 0.42)
 	# Stuck the landing: arms flung up in a V.
 	poses["cheer"] = sym.call(Vector3(2.75, 0, 0.45), Vector3(0.2, 0, 0), Vector3.ZERO, Vector3.ZERO, Vector3(0.1, 0, 0), Vector3(-0.25, 0, 0), 0.42)
 	poses["tuck"] = sym.call(Vector3(1.3, 0, 0.3), Vector3(1.6, 0, 0), Vector3(1.9, 0, 0.1), Vector3(-2.3, 0, 0), Vector3(-0.7, 0, 0), Vector3(0.2, 0, 0), 0.0)

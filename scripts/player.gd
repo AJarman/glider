@@ -26,7 +26,10 @@ const SharkScript := preload("res://scripts/shark.gd")
 
 enum Mode { FROZEN, GROUND, AIR, RAGDOLL, SINK }
 ## Splashed down: seconds thrashing at the surface before going under.
+## Seconds thrashing before tiring and going under; longer when a shark is
+## on its way, so it gets there first.
 const STRUGGLE_FOR := 3.2
+const STRUGGLE_SHARK := 9.0
 ## Slower than this over a deck's edge, the hands catch it.
 const CLING_SPEED := 8.0
 ## Braking while running out a clean landing, m/s per second.
@@ -65,7 +68,7 @@ const LANDING_FRICTION := 9.0
 @export var wind_factor := 0.25
 ## Holding tumble spins the flier head over heels this fast (degrees/s) with
 ## the wings shut; open wings fight it, so it's much slower with them out.
-@export var tumble_rate := 420.0
+@export var tumble_rate := 620.0
 @export var tumble_rate_open := 140.0
 
 @export_group("Water")
@@ -118,6 +121,14 @@ var ragdoll: Node3D
 var _sink_time := 0.0
 var _shark: Node3D
 var _eaten := false
+## The shark only turns up every 5th or 6th time someone ends up in the sea
+## (every time with --shark, for testing).
+static var _drownings := 0
+static var _shark_due := 5
+var shark_coming := false
+## The legs, once the shark has bitten through, sinking on their own.
+var _legs: Node3D
+var _legs_spin := Vector3.ZERO
 var _spray_time := 0.0
 ## The deck under the ragdoll lately (for catching its edge), and when.
 var _deck: Node3D
@@ -211,6 +222,11 @@ func reset(pos: Vector3) -> void:
 	_clung = false
 	_sink_time = 0.0
 	_eaten = false
+	shark_coming = false
+	body.cut = ""
+	if _legs:
+		_legs.queue_free()
+		_legs = null
 	if _shark:
 		_shark.queue_free()
 		_shark = null
@@ -641,6 +657,19 @@ func _on_bit() -> void:
 		return
 	_eaten = true
 	_shark.burst(global_position)
+	# Bitten clean through at the waist: the shark takes the top half down,
+	# the legs come away and sink on their own.
+	_legs = HumanoidScript.new()
+	get_parent().add_child(_legs)
+	_legs.set_look(body.look)
+	_legs.cut = "legs"
+	_legs.wing_l.visible = false
+	_legs.wing_r.visible = false
+	_legs.global_transform = body.global_transform
+	_legs.set_pose("struggle")
+	_legs.struggle_rate = 4.0
+	_legs_spin = Vector3(randf_range(-1.5, 1.5), randf_range(-1.0, 1.0), randf_range(-1.5, 1.5))
+	body.cut = "top"
 	eaten.emit()
 
 
@@ -742,11 +771,16 @@ func _splash(at: Vector3) -> void:
 	_spray_time = 0.0
 	_eaten = false
 	body.struggle_rate = 9.0
-	if _shark == null:
-		_shark = SharkScript.new()
-		get_parent().add_child(_shark)
-		_shark.bit.connect(_on_bit)
-	_shark.start(self)
+	_drownings += 1
+	shark_coming = _drownings >= _shark_due or "--shark" in OS.get_cmdline_user_args()
+	if shark_coming:
+		_drownings = 0
+		_shark_due = randi_range(5, 6)
+		if _shark == null:
+			_shark = SharkScript.new()
+			get_parent().add_child(_shark)
+			_shark.bit.connect(_on_bit)
+		_shark.start(self)
 	if velocity.length() > 0.5:
 		_last_fwd = Vector3(velocity.x, 0, velocity.z).normalized() if Vector2(velocity.x, velocity.z).length() > 0.1 else _last_fwd
 	splashed.emit()
@@ -759,9 +793,13 @@ func _sink_step(delta: float) -> void:
 	if _sink_time < 0.35:
 		velocity = velocity.lerp(Vector3.DOWN * sink_speed, 1.0 - exp(-1.5 * delta))
 	elif _eaten:
-		# Dragged under, fast.
+		# Dragged under, fast, while the legs drift down after.
 		velocity = velocity.lerp(Vector3.DOWN * 6.0, 1.0 - exp(-5.0 * delta))
-	elif _sink_time < STRUGGLE_FOR:
+		if _legs:
+			_legs.global_position += Vector3(0, -1.3, 0) * delta
+			_legs.rotate(_legs_spin.normalized(), _legs_spin.length() * delta)
+			_legs.struggle_rate = maxf(_legs.struggle_rate - 1.5 * delta, 0.0)
+	elif _sink_time < (STRUGGLE_SHARK if shark_coming else STRUGGLE_FOR):
 		# Head and shoulders out, bobbing with each stroke.
 		var bob := -0.5 + 0.12 * sin(_sink_time * 6.0)
 		velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-3.0 * delta))
@@ -829,7 +867,8 @@ func _process(delta: float) -> void:
 				body.set_pose("glide")
 			elif has_launched:
 				prone = 1.0
-				body.set_pose("swan")
+				# Tumbling wings shut: balled up tight, knees to the chest.
+				body.set_pose("tumble_tuck" if tumbling else "swan")
 			else:
 				body.set_pose("run")
 		Mode.SINK:

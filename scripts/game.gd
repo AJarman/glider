@@ -578,7 +578,7 @@ func _process(delta: float) -> void:
 				_start_round(false)
 				return
 		State.RESULT:
-			if state_time > (5.0 if player.mode == PlayerScript.Mode.SINK else 4.0) or Input.is_action_just_pressed("next") or Input.is_action_just_pressed("wings"):
+			if state_time > (7.0 if player.shark_coming else 4.0) or Input.is_action_just_pressed("next") or Input.is_action_just_pressed("wings"):
 				_next_turn()
 		State.GAME_OVER:
 			if autoplay and state_time > 3.0:
