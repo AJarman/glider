@@ -3,6 +3,7 @@ extends Node3D
 ## puts in the world, from air mines to weather.
 
 const LevelScript := preload("res://scripts/level.gd")
+const KrakenScript := preload("res://scripts/kraken.gd")
 
 signal detonated
 ## A fragment struck the flier; impact is its velocity relative to them.
@@ -13,20 +14,26 @@ signal shrapnel_bump(impact: Vector3)
 signal shockwave(strength: float)
 ## A proximity beep; closeness runs from 0 at the edge of range to 1 at the mine.
 signal beeped(closeness: float)
+## A kraken burst out of the sea.
+signal kraken_rose(at: Vector3)
+## A tentacle swatted the flier.
+signal kraken_smack(strength: float)
 
-enum Mod { MINES, CLOUD, HURRICANE, MAGNET }
+enum Mod { MINES, CLOUD, HURRICANE, MAGNET, KRAKEN }
 
 const NAMES := {
 	Mod.MINES: "AIR MINES",
 	Mod.CLOUD: "THICK CLOUD",
 	Mod.HURRICANE: "HURRICANE",
 	Mod.MAGNET: "MAGNET",
+	Mod.KRAKEN: "KRAKEN",
 }
 const BLURBS := {
 	Mod.MINES: "Open wings are a target",
 	Mod.CLOUD: "Trust your instruments",
 	Mod.HURRICANE: "Hold on to something",
 	Mod.MAGNET: "Touch a target and you stick",
+	Mod.KRAKEN: "Something stirs by the targets",
 }
 const ANY_CHANCE := 2.0 / 3.0
 ## Players pick how many spins to take, from 1 to this; each one multiplies
@@ -89,6 +96,7 @@ var _bank_nodes: Array[Node3D] = []
 var _weather: Array[CPUParticles3D] = []
 var _time := 0.0
 var _clouds: Array[ShardCloud] = []
+var _krakens: Array[Node3D] = []
 
 
 ## One mine's real fragments: every shard you see can actually hit you.
@@ -170,6 +178,8 @@ func apply(mods: Array, rng: RandomNumberGenerator) -> void:
 		_spawn_mines(rng)
 	if has(Mod.CLOUD):
 		_add_clouds()
+	if has(Mod.KRAKEN):
+		_spawn_krakens(rng, count(Mod.KRAKEN))
 
 
 func clear() -> void:
@@ -196,7 +206,64 @@ func clear() -> void:
 		b.queue_free()
 	_bank_nodes.clear()
 	_banks.clear()
+	for k in _krakens:
+		k.queue_free()
+	_krakens.clear()
 	player.sticky = false
+
+
+## One kraken per roll. They wait unseen until late in the flight, then each
+## turns up beside a target the flier is heading for (the nearest first).
+func _spawn_krakens(_rng: RandomNumberGenerator, n: int) -> void:
+	for i in mini(n, level.targets.size()):
+		var k: Node3D = KrakenScript.new()
+		k.player = player
+		add_child(k)
+		k.global_position = Vector3(0, 0, 5000)
+		k.rose.connect(func() -> void: kraken_rose.emit(k.global_position))
+		k.smacked.connect(_on_kraken_smack)
+		_krakens.append(k)
+
+
+## Below this height, still flying, the krakens pick their spots.
+const KRAKEN_ALTITUDE := 140.0
+## ...and heading for a target within this distance.
+const KRAKEN_NEAR := 130.0
+
+
+func _place_krakens() -> void:
+	if _krakens.is_empty() or _krakens[0].placed:
+		return
+	if not (player.mode == player.Mode.AIR and player.has_launched) or player.global_position.y > KRAKEN_ALTITUDE:
+		return
+	# Where the flier is heading, a couple of seconds on.
+	var ahead: Vector3 = player.global_position + player.velocity * 2.5
+	var picks: Array = level.targets.duplicate()
+	picks.sort_custom(func(a: Node3D, b: Node3D) -> bool:
+		return Vector2(a.global_position.x - ahead.x, a.global_position.z - ahead.z).length() < Vector2(b.global_position.x - ahead.x, b.global_position.z - ahead.z).length())
+	# Only once they're really closing on one.
+	var first: Node3D = picks[0]
+	if Vector2(first.global_position.x - ahead.x, first.global_position.z - ahead.z).length() > KRAKEN_NEAR:
+		return
+	var way := Vector3(player.velocity.x, 0, player.velocity.z)
+	way = way.normalized() if way.length() > 1.0 else Vector3.FORWARD
+	for i in _krakens.size():
+		var t: Node3D = picks[i]
+		var r: float = t.get("radius") if t.get("radius") != null else 15.0
+		# Off to one side of the line in, a little short of the deck.
+		var side := way.cross(Vector3.UP) * (1.0 if randf() < 0.5 else -1.0)
+		var at: Vector3 = t.global_position + side * (r + 12.0) - way * randf_range(0.0, 10.0)
+		var k := _krakens[i]
+		k.global_position = Vector3(at.x, 0.0, at.z)
+		k.face(player.global_position)
+		k.placed = true
+
+
+func _on_kraken_smack(from: Vector3, strength: float) -> void:
+	if player.mode != player.Mode.AIR:
+		return
+	player.shove(from, strength)
+	kraken_smack.emit(strength)
 
 
 ## Hurricane wind for the round, and the rain blown along it.
@@ -210,6 +277,7 @@ func update(delta: float, cam_pos: Vector3) -> void:
 		w.global_position = cam_pos
 	_update_clouds(delta)
 	_update_shocks(delta)
+	_place_krakens()
 	if _mines.is_empty():
 		return
 	var armed: bool = player.mode == player.Mode.AIR and player.has_launched

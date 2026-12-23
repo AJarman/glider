@@ -133,6 +133,8 @@ func _ready() -> void:
 	mods.level = level
 	mods.detonated.connect(_on_mine_detonated)
 	mods.beeped.connect(_on_mine_beeped)
+	mods.kraken_rose.connect(_on_kraken_rose)
+	mods.kraken_smack.connect(_on_kraken_smack)
 	mods.shrapnel_hit.connect(_on_shrapnel_hit)
 	mods.shrapnel_bump.connect(_on_shrapnel_bump)
 	mods.shockwave.connect(_on_shockwave)
@@ -941,6 +943,26 @@ func _on_settled() -> void:
 ## "3 flips +200"
 func _flip_text() -> String:
 	return "%d flip%s +%d" % [_flips, "" if _flips == 1 else "s", _flip_points]
+
+
+func _on_kraken_rose(at: Vector3) -> void:
+	if state != State.FLIGHT:
+		return
+	hud.pop("KRAKEN!", Color(1.0, 0.35, 0.55))
+	sfx.play("splash", 0.05, 1.0)
+	sfx.play("boom", 0.1, 0.5)
+	cam.shake(0.6)
+	Rumble.pulse(0.6, 0.8, 0.6)
+	level.add_ripple(at, 1.0)
+
+
+func _on_kraken_smack(strength: float) -> void:
+	if state != State.FLIGHT:
+		return
+	hud.pop("SMACKED!", Color(1.0, 0.5, 0.6))
+	sfx.play("crash", 0.1, 0.7)
+	cam.shake(0.5 * strength)
+	Rumble.pulse(0.8, 0.9, 0.3)
 
 
 func _on_eaten() -> void:

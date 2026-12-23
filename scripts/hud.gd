@@ -230,14 +230,16 @@ class RouletteWheel extends Control:
 	const NONE_COLOR := Color(0.93, 0.52, 0.65)
 	# Slice sizes match the real odds, so the wheel never lies.
 	const SLICES := [
-		["NONE", 1.0 / 12.0, NONE_COLOR],
-		["MINES", 1.0 / 6.0, Color(0.78, 0.05, 0.13)],
-		["NONE", 1.0 / 12.0, NONE_COLOR],
-		["CLOUD", 1.0 / 6.0, Color(0.55, 0.6, 0.68)],
-		["NONE", 1.0 / 12.0, NONE_COLOR],
-		["STORM", 1.0 / 6.0, Color(0.15, 0.25, 0.65)],
-		["NONE", 1.0 / 12.0, NONE_COLOR],
-		["MAGNET", 1.0 / 6.0, Color(0.95, 0.7, 0.1)],
+		["NONE", 1.0 / 15.0, NONE_COLOR],
+		["MINES", 2.0 / 15.0, Color(0.78, 0.05, 0.13)],
+		["NONE", 1.0 / 15.0, NONE_COLOR],
+		["CLOUD", 2.0 / 15.0, Color(0.55, 0.6, 0.68)],
+		["NONE", 1.0 / 15.0, NONE_COLOR],
+		["STORM", 2.0 / 15.0, Color(0.15, 0.25, 0.65)],
+		["NONE", 1.0 / 15.0, NONE_COLOR],
+		["MAGNET", 2.0 / 15.0, Color(0.95, 0.7, 0.1)],
+		["NONE", 1.0 / 15.0, NONE_COLOR],
+		["KRAKEN", 2.0 / 15.0, Color(0.55, 0.12, 0.3)],
 	]
 
 	var angle := 0.0:
