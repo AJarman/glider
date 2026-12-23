@@ -17,9 +17,12 @@ signal flipped(bonus: bool)
 signal landed_clean
 ## Slid off a deck's edge slowly enough to catch it, and is hanging on.
 signal clung
+## The shark got them.
+signal eaten
 
 const HumanoidScript := preload("res://scripts/humanoid.gd")
 const RagdollScript := preload("res://scripts/ragdoll.gd")
+const SharkScript := preload("res://scripts/shark.gd")
 
 enum Mode { FROZEN, GROUND, AIR, RAGDOLL, SINK }
 ## Splashed down: seconds thrashing at the surface before going under.
@@ -113,6 +116,8 @@ var wings_lost := false
 var ragdoll: Node3D
 ## Held tumble this step (the tumble action, or set by a script).
 var _sink_time := 0.0
+var _shark: Node3D
+var _eaten := false
 var _spray_time := 0.0
 ## The deck under the ragdoll lately (for catching its edge), and when.
 var _deck: Node3D
@@ -205,6 +210,10 @@ func reset(pos: Vector3) -> void:
 	_deck = null
 	_clung = false
 	_sink_time = 0.0
+	_eaten = false
+	if _shark:
+		_shark.queue_free()
+		_shark = null
 	_settle_time = 0.0
 	_stuck = false
 	_last_fwd = Vector3.FORWARD
@@ -627,6 +636,14 @@ func _ragdoll_step(delta: float) -> void:
 		settled.emit()
 
 
+func _on_bit() -> void:
+	if mode != Mode.SINK or _eaten:
+		return
+	_eaten = true
+	_shark.burst(global_position)
+	eaten.emit()
+
+
 ## Watches for the body going slowly over a deck's edge, and catches it.
 func _try_cling(delta: float) -> void:
 	var t: RigidBody3D = ragdoll.torso()
@@ -723,7 +740,13 @@ func _splash(at: Vector3) -> void:
 	_spray(at, 80, 6.0, 13.0)
 	_sink_time = 0.0
 	_spray_time = 0.0
+	_eaten = false
 	body.struggle_rate = 9.0
+	if _shark == null:
+		_shark = SharkScript.new()
+		get_parent().add_child(_shark)
+		_shark.bit.connect(_on_bit)
+	_shark.start(self)
 	if velocity.length() > 0.5:
 		_last_fwd = Vector3(velocity.x, 0, velocity.z).normalized() if Vector2(velocity.x, velocity.z).length() > 0.1 else _last_fwd
 	splashed.emit()
@@ -735,6 +758,9 @@ func _sink_step(delta: float) -> void:
 	var p := global_position
 	if _sink_time < 0.35:
 		velocity = velocity.lerp(Vector3.DOWN * sink_speed, 1.0 - exp(-1.5 * delta))
+	elif _eaten:
+		# Dragged under, fast.
+		velocity = velocity.lerp(Vector3.DOWN * 6.0, 1.0 - exp(-5.0 * delta))
 	elif _sink_time < STRUGGLE_FOR:
 		# Head and shoulders out, bobbing with each stroke.
 		var bob := -0.5 + 0.12 * sin(_sink_time * 6.0)

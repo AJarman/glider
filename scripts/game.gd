@@ -26,7 +26,7 @@ const STEP_GAP := 0.24
 const FLYBY_EACH := 2.8
 ## Points for each flip in the air, doubled for one done wings shut after
 ## having flown with them open.
-const FLIP_POINTS := 50
+const FLIP_POINTS := 10
 
 enum State { READY, RAMP, FLIGHT, LANDED, RESULT, GAME_OVER, ROULETTE, TITLE, FLYBY, SPIN_PICK }
 
@@ -110,6 +110,7 @@ func _ready() -> void:
 	player.crashed.connect(_on_crashed)
 	player.flipped.connect(_on_flipped)
 	player.clung.connect(_on_clung)
+	player.eaten.connect(_on_eaten)
 
 	cam = CameraScript.new()
 	cam.player = player
@@ -577,7 +578,7 @@ func _process(delta: float) -> void:
 				_start_round(false)
 				return
 		State.RESULT:
-			if state_time > 4.0 or Input.is_action_just_pressed("next") or Input.is_action_just_pressed("wings"):
+			if state_time > (5.0 if player.mode == PlayerScript.Mode.SINK else 4.0) or Input.is_action_just_pressed("next") or Input.is_action_just_pressed("wings"):
 				_next_turn()
 		State.GAME_OVER:
 			if autoplay and state_time > 3.0:
@@ -942,6 +943,15 @@ func _flip_text() -> String:
 	return "%d flip%s +%d" % [_flips, "" if _flips == 1 else "s", _flip_points]
 
 
+func _on_eaten() -> void:
+	if state == State.TITLE:
+		return
+	hud.pop("SHARK!", Color(1.0, 0.3, 0.3))
+	sfx.play("crash", 0.1, 0.5)
+	sfx.play("splash", 0.1)
+	Rumble.pulse(0.7, 0.6, 0.35)
+
+
 func _on_clung() -> void:
 	if state == State.TITLE:
 		return
@@ -957,8 +967,8 @@ func _on_flipped(bonus: bool) -> void:
 	_flips += 1
 	_flip_points += points
 	hud.pop("FLIP! +%d" % points if not bonus else "WINGLESS FLIP! +%d" % points, Color(1, 0.85, 0.3) if not bonus else Color(1, 0.5, 0.9))
-	sfx.play("kira", 0.05)
-	Rumble.pulse(0.2, 0.3, 0.1)
+	sfx.play("flip", 0.08, 0.6)
+	Rumble.pulse(0.15, 0.2, 0.08)
 
 
 func _on_splashed() -> void:

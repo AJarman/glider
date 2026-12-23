@@ -246,3 +246,7 @@ def gale():
 
 write("rush", seamless(muffle(rush(), 750), 1.5), 0.6)
 write("storm", seamless(muffle(gale(), 480), 2.0), 0.6)
+
+# A soft whoosh through the air with a light wooden tock: one per flip, so it
+# has to sit under the music rather than ring out.
+write("flip", mix((muffle(noise(0.32, 900, 2600, 3.0, 0.45), 1800, 2), 0, 0.9), (sweep(520, 380, 0.06, 6), 0.18, 0.35)), 0.45)

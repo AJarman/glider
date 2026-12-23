@@ -13,7 +13,7 @@ const MUSIC_PACK_VERSION := 2
 const MUSIC_TEMP := "/tmp/glider-music.pck"
 const SOUNDS := [
 	"tick", "step", "taiko", "ready", "yoo", "go", "launch", "wings", "skim", "splash",
-	"crash", "boom", "beep", "score", "perfect", "miss", "modifier", "kira",
+	"crash", "boom", "beep", "score", "perfect", "miss", "modifier", "kira", "flip",
 ]
 
 var _streams := {}
