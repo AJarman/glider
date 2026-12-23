@@ -51,6 +51,12 @@ var _roster: Array = [{"name": "PLAYER 1", "look": 0}]
 ## Game length, also kept between games.
 var _rounds := 5
 var _rounds_button: Button
+## The flier picker, run once per player after setup.
+var _pick: Control
+var _pick_head: Label
+var _pick_sub: Label
+var _cards: Array[Button] = []
+var _pick_player := 0
 var _vibration_buttons: Array[Button] = []
 var _results: Control
 var _results_sub: Label
@@ -116,6 +122,7 @@ func _ready() -> void:
 	_quit_button(_pause_list)
 
 	_build_setup(root)
+	_build_pick(root)
 	_build_results(root)
 	_build_controls(root)
 
@@ -153,6 +160,10 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_START:
 			_on_go()
+			get_viewport().set_input_as_handled()
+	elif _pick.visible:
+		if event.is_action_pressed("ui_cancel"):
+			_pick_back()
 			get_viewport().set_input_as_handled()
 	elif _results.visible:
 		pass
@@ -199,8 +210,119 @@ func _on_go() -> void:
 	for i in _roster.size():
 		if _roster[i].name.strip_edges() == "":
 			_roster[i].name = "PLAYER %d" % (i + 1)
-	_show(null)
-	game.start_game(_roster, _rounds)
+	_open_pick(0)
+
+
+func _build_pick(root: Control) -> void:
+	_pick = _screen(root)
+	_pick_head = _label(_pick, "", 52, Color.WHITE, 12)
+	_pick_sub = _label(_pick, "PICK YOUR FLIER", 22, Color(1, 0.85, 0.3), 0)
+	_rule(_pick)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_pick.add_child(row)
+	for i in HumanoidScript.LOOKS.size():
+		_cards.append(_card(row, i))
+	for i in _cards.size():
+		var c := _cards[i]
+		c.focus_neighbor_left = _cards[posmod(i - 1, _cards.size())].get_path()
+		c.focus_neighbor_right = _cards[posmod(i + 1, _cards.size())].get_path()
+	var back := _button(_pick, "BACK", _pick_back)
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	for c in _cards:
+		c.focus_neighbor_bottom = back.get_path()
+	back.focus_neighbor_top = _cards[0].get_path()
+
+
+## One flier's card: name, kind, rating bars and a line on how it flies.
+func _card(parent: Control, i: int) -> Button:
+	var look: Dictionary = HumanoidScript.LOOKS[i]
+	var t: Dictionary = HumanoidScript.TRAITS[look["trait"]]
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(250, 330)
+	b.add_theme_stylebox_override("normal", _card_box(Color(INK, 0.85), Color(look["suit"], 0.0)))
+	b.add_theme_stylebox_override("hover", _card_box(Color(INK, 0.9), Color(look["suit"], 0.8)))
+	b.add_theme_stylebox_override("pressed", _card_box(Color(CRIMSON, 0.9), look["trim"]))
+	b.add_theme_stylebox_override("focus", _card_box(Color(0, 0, 0, 0), look["trim"]))
+	b.pressed.connect(_choose.bind(i))
+	b.focus_entered.connect(func() -> void: game.player.body.set_look(i))
+	b.mouse_entered.connect(b.grab_focus)
+	parent.add_child(b)
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 16)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override("separation", 8)
+	b.add_child(v)
+	var stripe := ColorRect.new()
+	stripe.color = look["suit"]
+	stripe.custom_minimum_size = Vector2(0, 10)
+	stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(stripe)
+	_label(v, String(look["name"]).to_upper(), 34, Color.WHITE, 8)
+	var kind := _label(v, t["title"], 20, look["trim"], 0)
+	kind.add_theme_color_override("font_outline_color", INK)
+	kind.add_theme_constant_override("outline_size", 6)
+	for stat: String in t["bars"]:
+		var line := HBoxContainer.new()
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		line.add_theme_constant_override("separation", 4)
+		v.add_child(line)
+		var name := Label.new()
+		name.text = stat
+		name.custom_minimum_size.x = 88
+		name.add_theme_font_size_override("font_size", 15)
+		name.add_theme_color_override("font_color", Color(0.75, 0.78, 0.85))
+		line.add_child(name)
+		for k in 5:
+			var pip := ColorRect.new()
+			pip.custom_minimum_size = Vector2(22, 12)
+			pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			pip.color = look["trim"] if k < t["bars"][stat] else Color(1, 1, 1, 0.12)
+			line.add_child(pip)
+	var hint := Label.new()
+	hint.text = t["hint"]
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size = Vector2(218, 0)
+	hint.add_theme_font_size_override("font_size", 14)
+	hint.add_theme_color_override("font_color", Color(0.9, 0.92, 0.96))
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(hint)
+	return b
+
+
+func _card_box(fill: Color, border: Color) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = fill
+	s.border_color = border
+	s.set_border_width_all(4 if border.a > 0.0 else 0)
+	s.draw_center = fill.a > 0.0
+	s.set_corner_radius_all(6)
+	return s
+
+
+func _open_pick(i: int) -> void:
+	_pick_player = i
+	_pick_head.text = String(_roster[i].name)
+	_pick_sub.text = "PICK YOUR FLIER" if _roster.size() == 1 else "PICK YOUR FLIER  (%d OF %d)" % [i + 1, _roster.size()]
+	_show(_pick)
+	_cards[clampi(_roster[i].look, 0, _cards.size() - 1)].grab_focus()
+
+
+func _choose(look: int) -> void:
+	_roster[_pick_player].look = look
+	if _pick_player + 1 < _roster.size():
+		_open_pick(_pick_player + 1)
+	else:
+		_show(null)
+		game.start_game(_roster, _rounds)
+
+
+func _pick_back() -> void:
+	if _pick_player > 0:
+		_open_pick(_pick_player - 1)
+	else:
+		_on_start()
 
 
 ## Shows the final standings, best first. rows: [{"name", "total", "code"}].
@@ -233,7 +355,7 @@ func _build_setup(root: Control) -> void:
 	_rounds_button.gui_input.connect(_on_rounds_input)
 	_update_rounds_text()
 	_add = _button(list, "ADD PLAYER", _add_player)
-	_go = _button(list, "GO!", _on_go)
+	_go = _button(list, "NEXT: PICK FLIERS", _on_go)
 	_button(list, "BACK", show_title)
 
 
@@ -279,19 +401,13 @@ func _fill_rows() -> void:
 		var edit := LineEdit.new()
 		edit.text = p.name
 		edit.max_length = NAME_LENGTH
-		edit.custom_minimum_size = Vector2(260, 50)
+		edit.custom_minimum_size = Vector2(380, 50)
 		edit.add_theme_font_size_override("font_size", 24)
 		edit.add_theme_stylebox_override("normal", _button_box(Color(INK, 0.8)))
 		edit.add_theme_stylebox_override("focus", _button_box(CRIMSON))
 		edit.select_all_on_focus = true
 		edit.text_changed.connect(_on_name_changed.bind(edit, p))
 		row.add_child(edit)
-		var look := _small_button(row, "", Callable())
-		look.custom_minimum_size.x = 170
-		look.text = _look_text(p.look)
-		look.pressed.connect(_cycle_look.bind(p, look, 1))
-		look.gui_input.connect(_on_look_input.bind(p, look))
-		look.focus_entered.connect(func() -> void: game.player.body.set_look(p.look))
 		if _roster.size() > 1:
 			_small_button(row, "X", _remove_player.bind(i)).custom_minimum_size.x = 54
 	_add.visible = _roster.size() < MAX_PLAYERS
@@ -304,24 +420,10 @@ func _on_name_changed(text: String, edit: LineEdit, p: Dictionary) -> void:
 	p.name = edit.text
 
 
-## Left and right flick through the fliers without leaving the button.
-func _on_look_input(e: InputEvent, p: Dictionary, button: Button) -> void:
-	if e.is_action_pressed("ui_left"):
-		_cycle_look(p, button, -1)
-		button.accept_event()
-	elif e.is_action_pressed("ui_right"):
-		_cycle_look(p, button, 1)
-		button.accept_event()
 
 
-func _look_text(look: int) -> String:
-	return "< %s >" % String(HumanoidScript.LOOKS[look].name).to_upper()
 
 
-func _cycle_look(p: Dictionary, button: Button, step: int) -> void:
-	p.look = posmod(p.look + step, HumanoidScript.LOOKS.size())
-	button.text = _look_text(p.look)
-	game.player.body.set_look(p.look)
 
 
 func _add_player() -> void:
@@ -404,6 +506,7 @@ func _show(screen: Control) -> void:
 	_title.visible = screen == _title
 	_pause.visible = screen == _pause
 	_setup.visible = screen == _setup
+	_pick.visible = screen == _pick
 	_results.visible = screen == _results
 	_controls.visible = false
 	_dim.visible = screen != null and screen != _title

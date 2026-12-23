@@ -17,6 +17,11 @@ const SHOTS := [
 	{"t": 1, "aim": Vector3(0, 0, 0), "yaw": 160.0, "dive": 62.0, "speed": 64.0, "cam": Vector3(-14, 5.0, 3)},
 	{"t": 5, "aim": Vector3(2, 0, 1), "yaw": -40.0, "dive": 40.0, "speed": 58.0, "cam": Vector3(-9, 2.0, 8)},
 ]
+## Every so often a flier gets it right: glides in slow and shallow, wings
+## out, and runs it out on its feet.
+const LANDING := {"t": 0, "aim": Vector3(0, 0, 14), "yaw": 0.0, "dive": 9.0, "speed": 19.0, "cam": Vector3(-7, 1.8, 36), "land": true}
+## One shot in this many is a good landing.
+const LANDING_EVERY := 5
 ## How far right of centre the action sits, clear of the menu on the left
 ## (as a share of the distance to it).
 const FRAME := 0.42
@@ -39,6 +44,9 @@ var level: Node3D
 
 var active := false
 var _shot := -1
+var _count := 0
+## The shot playing, crash or landing.
+var _s: Dictionary = {}
 var _time := 0.0
 var _crash_time := -1.0
 var _slow_until := 0
@@ -53,6 +61,7 @@ func _ready() -> void:
 	# Steer the flier before it moves each step.
 	process_physics_priority = -10
 	player.crashed.connect(_on_crashed)
+	player.landed_clean.connect(_on_landed)
 	# Under the menu, over the world.
 	var layer := CanvasLayer.new()
 	layer.layer = 1
@@ -80,15 +89,21 @@ func stop() -> void:
 
 
 func _next() -> void:
-	_shot = (_shot + 1) % SHOTS.size()
-	var s: Dictionary = SHOTS[_shot]
+	_count += 1
+	var s: Dictionary
+	if _count % LANDING_EVERY == 0:
+		s = LANDING
+	else:
+		_shot = (_shot + 1) % SHOTS.size()
+		s = SHOTS[_shot]
+	_s = s
 	_time = 0.0
 	_crash_time = -1.0
 	_slow_until = 0
 	_slowed = false
 	Engine.time_scale = 1.0
 	game.blood.clear()
-	player.body.set_look(_shot)
+	player.body.set_look(_count)
 	_impact = _aim_point(s)
 
 	var yaw := deg_to_rad(s.yaw)
@@ -101,11 +116,14 @@ func _next() -> void:
 	var from := _impact - vel * LEAD + Vector3.UP * 0.5 * g * LEAD * LEAD
 	player.throw(from, vel + Vector3.UP * g * LEAD)
 	player.input_override = Vector2.ZERO
+	if s.has("land"):
+		player.soft_landing = true
+		player.set_wings(true)
 
 	_right = flat.cross(Vector3.UP)
 	var c: Vector3 = s.cam
 	_cam_at = _impact + _right * c.x + Vector3.UP * c.y + flat * c.z
-	cam.fov = 60.0
+	cam.fov = 34.0 if s.has("land") else 60.0
 	cam.cut(_cam_at, _framed(_impact.lerp(from, 0.2)))
 
 
@@ -129,7 +147,7 @@ func _physics_process(delta: float) -> void:
 	var left := LEAD - _time
 	if left < 0.08:
 		return
-	_impact = _aim_point(SHOTS[_shot])
+	_impact = _aim_point(_s)
 	var want: Vector3 = (_impact - player.global_position) / left + Vector3.UP * 0.5 * player.gravity * left
 	player.velocity = player.velocity.lerp(want, 1.0 - exp(-6.0 * delta))
 
@@ -154,7 +172,9 @@ func _process(delta: float) -> void:
 	# In flight, mostly the impact point, so the flier dives into shot; after,
 	# the body, but kept down near the deck and the blood when it bounces.
 	var look := _impact.lerp(on, 0.3)
-	if _crash_time >= 0.0:
+	if _s.has("land"):
+		look = on + Vector3.UP * 0.6
+	elif _crash_time >= 0.0:
 		look = _impact.lerp(on, 0.65)
 		look.y = minf(look.y, _impact.y + 3.0)
 	cam.tour = [_cam_at, _framed(look)]
@@ -163,6 +183,11 @@ func _process(delta: float) -> void:
 	_fade.color.a = clampf(maxf(1.0 - _time / FADE, (_time - (end - FADE)) / FADE), 0.0, 1.0)
 	if _time > end:
 		_next()
+
+
+func _on_landed() -> void:
+	if active and _crash_time < 0.0:
+		_crash_time = _time
 
 
 func _on_crashed(_at: Vector3, _normal: Vector3, _vel: Vector3) -> void:

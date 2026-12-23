@@ -22,15 +22,33 @@ const BONES := {
 const JOINT_PARENTS := {"neck": "spine", "sh_l": "spine", "sh_r": "spine", "el_l": "sh_l", "el_r": "sh_r", "kn_l": "hip_l", "kn_r": "hip_r"}
 const CHAR_DIR := "res://assets/characters/"
 const LOOKS := [
-	{"name": "Nova", "base": "Female", "skin": "T_Superhero_Female_Light_BaseColor.png", "hair": "Hair_Long",
+	{"name": "Nova", "trait": "lift", "base": "Female", "skin": "T_Superhero_Female_Light_BaseColor.png", "hair": "Hair_Long",
 		"hair_color": Color(1.0, 0.75, 0.45), "suit": Color(0.1, 0.45, 0.85), "trim": Color(1.0, 0.8, 0.15)},
-	{"name": "Dash", "base": "Male", "skin": "T_Superhero_Male_Dark.png", "hair": "Hair_Buzzed",
+	{"name": "Dash", "trait": "mass", "base": "Male", "skin": "T_Superhero_Male_Dark.png", "hair": "Hair_Buzzed",
 		"hair_color": Color(0.35, 0.28, 0.25), "suit": Color(0.85, 0.2, 0.15), "trim": Color(0.95, 0.95, 0.97)},
-	{"name": "Sol", "base": "Female", "skin": "T_Superhero_Female_Dark_BaseColor.png", "hair": "Hair_Buns",
+	{"name": "Sol", "trait": "drag", "base": "Female", "skin": "T_Superhero_Female_Dark_BaseColor.png", "hair": "Hair_Buns",
 		"hair_color": Color(0.45, 0.3, 0.25), "suit": Color(0.1, 0.65, 0.5), "trim": Color(1.0, 0.45, 0.2)},
-	{"name": "Finn", "base": "Male", "skin": "T_Superhero_Male_Ligh.png", "hair": "Hair_SimpleParted",
+	{"name": "Finn", "trait": "balanced", "base": "Male", "skin": "T_Superhero_Male_Ligh.png", "hair": "Hair_SimpleParted",
 		"hair_color": Color(0.8, 0.5, 0.25), "suit": Color(0.45, 0.2, 0.7), "trim": Color(0.3, 0.95, 0.75)},
 ]
+## What each kind of flier is like in the air. lift, drag and mass scale the
+## flight physics (lift and drag act less on a heavier body, and so do wind
+## and knocks); wing and size scale the wings and the whole body; bars are
+## the select screen's 1-5 ratings.
+const TRAITS := {
+	"lift": {"title": "LIFT", "lift": 1.2, "drag": 1.1, "mass": 1.0, "wing": 1.25, "size": 1.0,
+		"hint": "Big wings. Floats for ages and loops with ease, but slow, and the wind pushes it about.",
+		"bars": {"LIFT": 5, "SPEED": 2, "WEIGHT": 2}},
+	"mass": {"title": "MASS", "lift": 1.0, "drag": 1.0, "mass": 1.4, "wing": 1.05, "size": 1.15,
+		"hint": "Big and heavy. Holds its speed and shrugs off wind and blasts, but sinks fast and stops late.",
+		"bars": {"LIFT": 2, "SPEED": 4, "WEIGHT": 5}},
+	"drag": {"title": "LOW DRAG", "lift": 0.88, "drag": 0.65, "mass": 1.0, "wing": 0.95, "size": 1.0,
+		"hint": "Sleek and tucked in. The fastest dives and longest skims, but less lift to stay up with.",
+		"bars": {"LIFT": 2, "SPEED": 5, "WEIGHT": 3}},
+	"balanced": {"title": "BALANCED", "lift": 1.0, "drag": 1.0, "mass": 1.0, "wing": 1.0, "size": 1.0,
+		"hint": "The all-rounder. Good at everything, best at nothing: the one to learn on.",
+		"bars": {"LIFT": 3, "SPEED": 3, "WEIGHT": 3}},
+}
 
 var joints := {}
 ## Bodies that drive the bones instead of the joints, while ragdolling.
@@ -44,6 +62,12 @@ var run_rate := 8.0
 var wing_l: Node3D
 var wing_r: Node3D
 var wings_open := false
+## From the look's traits: the wings' size, the body's size, and whether it
+## flies in the sleek, tucked-in poses.
+var wing_scale := 1.0
+var size := 1.0
+var sleek := false
+var model_scale := MODEL_SCALE
 var _wing_tween: Tween
 var _run_phase := 0.0
 var _model: Node3D
@@ -77,7 +101,7 @@ func _process(delta: float) -> void:
 		var j: Node3D = joints[name]
 		var target: Vector3 = p.get(name, Vector3.ZERO)
 		j.rotation = j.rotation.lerp(target, k)
-	height = lerpf(height, p.get("height", 0.42), k)
+	height = lerpf(height, p.get("height", 0.42) * size, k)
 	_sync_bones()
 
 
@@ -102,6 +126,8 @@ func _update_run(delta: float) -> void:
 
 
 func set_pose(p: String) -> void:
+	if sleek and poses.has(p + "_sleek"):
+		p += "_sleek"
 	if poses.has(p):
 		pose = p
 
@@ -131,7 +157,7 @@ func set_wings(open: bool, instant := false) -> void:
 		var w: Node3D = pair[0]
 		var s: float = pair[1]
 		var rot := Vector3(0, -0.25 * s, 0.08 * s) if open else Vector3(0, 0, -WING_FOLD_Z * s)
-		var scl := Vector3.ONE if open else Vector3(WING_FOLD_X, 1, 1)
+		var scl := Vector3.ONE * wing_scale if open else Vector3(WING_FOLD_X, 1, 1) * wing_scale
 		if instant:
 			w.rotation = rot
 			w.scale = scl
@@ -145,18 +171,22 @@ func set_wings(open: bool, instant := false) -> void:
 			# Buzz-style "pop": overshoot then settle.
 			_wing_tween.tween_property(w, "rotation", Vector3(0, -0.25 * s, 0.08 * s), 0.3) \
 				.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-			_wing_tween.tween_property(w, "scale", Vector3.ONE, 0.22) \
+			_wing_tween.tween_property(w, "scale", Vector3.ONE * wing_scale, 0.22) \
 				.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		else:
 			_wing_tween.tween_property(w, "rotation", Vector3(0, 0, -WING_FOLD_Z * s), 0.15) \
 				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-			_wing_tween.tween_property(w, "scale", Vector3(WING_FOLD_X, 1, 1), 0.15)
+			_wing_tween.tween_property(w, "scale", Vector3(WING_FOLD_X, 1, 1) * wing_scale, 0.15)
 
 
 # --- construction -----------------------------------------------------------
 
 func look_name() -> String:
 	return LOOKS[look]["name"]
+
+
+func traits() -> Dictionary:
+	return TRAITS[LOOKS[look]["trait"]]
 
 
 func set_look(i: int) -> void:
@@ -166,11 +196,18 @@ func set_look(i: int) -> void:
 	if _model:
 		_model.queue_free()
 	var l: Dictionary = LOOKS[look]
+	var t := traits()
+	wing_scale = t["wing"]
+	size = t["size"]
+	sleek = l["trait"] == "drag"
+	model_scale = MODEL_SCALE * size
+	if poses.has(pose + "_sleek") or pose.ends_with("_sleek"):
+		set_pose(pose.trim_suffix("_sleek"))
 	var base: String = l["base"]
 	_model = load(CHAR_DIR + "Superhero_%s_FullBody.gltf" % base).instantiate()
 	add_child(_model)
 	_skeleton = _model.find_children("*", "Skeleton3D", true, false)[0]
-	_model.scale = Vector3.ONE * MODEL_SCALE
+	_model.scale = Vector3.ONE * model_scale
 	_model.rotation.y = PI  # The model faces +Z.
 
 	var rest := {}
@@ -275,7 +312,7 @@ func _build_pack(rest: Dictionary) -> void:
 	var pack := Node3D.new()
 	mount.add_child(pack)
 	var bone_rest := _skeleton.get_bone_global_rest(_skeleton.find_bone(bone))
-	var turn := Basis(Vector3.UP, PI).scaled(Vector3.ONE / MODEL_SCALE)
+	var turn := Basis(Vector3.UP, PI).scaled(Vector3.ONE / model_scale)
 	pack.transform = bone_rest.affine_inverse() * Transform3D(turn, bone_rest.origin + Vector3(0, 0.08, -0.14))
 	_part(pack, _box(Vector3(0.24, 0.3, 0.1)), Vector3(0, 0, 0.05), l_trim)
 	_part(pack, _box(Vector3(0.08, 0.22, 0.02)), Vector3(0, 0, 0.11), WING)
@@ -306,7 +343,7 @@ func _wing(parent: Node3D, s: float) -> Node3D:
 	skin.material_override.vertex_color_use_as_albedo = true
 	skin.material_override.next_pass = _outline()
 	hinge.rotation = Vector3(0, 0, -WING_FOLD_Z * s)
-	hinge.scale = Vector3(WING_FOLD_X, 1, 1)
+	hinge.scale = Vector3(WING_FOLD_X, 1, 1) * wing_scale
 	return hinge
 
 
@@ -323,6 +360,12 @@ func _build_poses() -> void:
 	poses["run"] = sym.call(Vector3.ZERO, Vector3(1.4, 0, 0), Vector3.ZERO, Vector3.ZERO, Vector3(-0.3, 0, 0), Vector3(0.25, 0, 0), 0.42)
 	poses["swan"] = sym.call(Vector3(-0.2, 0, 1.45), Vector3(0.1, 0, 0), Vector3(0, 0, 0.04), Vector3(-0.15, 0, 0), Vector3(0.25, 0, 0), Vector3(0.7, 0, 0), 0.42)
 	poses["glide"] = sym.call(Vector3(3.0, 0, 0.25), Vector3.ZERO, Vector3(0, 0, 0.05), Vector3(-0.2, 0, 0), Vector3.ZERO, Vector3(0.7, 0, 0), 0.42)
+	# Low drag's streamlined versions: arms swept back tight to the sides and
+	# legs together in the dive; arms in close and legs straight in the glide.
+	poses["swan_sleek"] = sym.call(Vector3(0.05, 0, 0.16), Vector3(0.05, 0, 0), Vector3(0, 0, 0.0), Vector3(0, 0, 0), Vector3(0.12, 0, 0), Vector3(0.55, 0, 0), 0.42)
+	poses["glide_sleek"] = sym.call(Vector3(3.05, 0, 0.1), Vector3.ZERO, Vector3(0, 0, 0.0), Vector3(0, 0, 0), Vector3.ZERO, Vector3(0.6, 0, 0), 0.42)
+	# Stuck the landing: arms flung up in a V.
+	poses["cheer"] = sym.call(Vector3(2.75, 0, 0.45), Vector3(0.2, 0, 0), Vector3.ZERO, Vector3.ZERO, Vector3(0.1, 0, 0), Vector3(-0.25, 0, 0), 0.42)
 	poses["tuck"] = sym.call(Vector3(1.3, 0, 0.3), Vector3(1.6, 0, 0), Vector3(1.9, 0, 0.1), Vector3(-2.3, 0, 0), Vector3(-0.7, 0, 0), Vector3(0.2, 0, 0), 0.0)
 
 

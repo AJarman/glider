@@ -177,7 +177,12 @@ func _ready() -> void:
 
 	if autoplay:
 		hud.visible = true
-		players = [{"name": "AUTO", "look": 0, "total": 0}]
+		var look := 0
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--look="):
+				look = arg.trim_prefix("--look=").to_int()
+		players = [{"name": "AUTO", "look": look, "total": 0}]
+		player.body.set_look(look)
 		_start_round()
 	else:
 		quit_to_title()

@@ -13,11 +13,15 @@ signal crashed(at: Vector3, normal: Vector3, vel: Vector3)
 ## A full somersault in the air; bonus if it was done wings shut after
 ## having had them open.
 signal flipped(bonus: bool)
+## Touched down on its feet (only with soft_landing set, for the title reel).
+signal landed_clean
 
 const HumanoidScript := preload("res://scripts/humanoid.gd")
 const RagdollScript := preload("res://scripts/ragdoll.gd")
 
 enum Mode { FROZEN, GROUND, AIR, RAGDOLL, SINK }
+## Braking while running out a clean landing, m/s per second.
+const LANDING_FRICTION := 9.0
 
 @export_group("Ramp")
 @export var gravity := 12.0
@@ -102,6 +106,10 @@ var sticky := false
 var wings_lost := false
 var ragdoll: Node3D
 ## Held tumble this step (the tumble action, or set by a script).
+## Set for the title reel's good landings: touching a deck feet first runs
+## it out instead of crashing.
+var soft_landing := false
+var _landed_clean := false
 var tumbling := false
 var _opened_wings := false
 ## Head-over-heels turn since the last flip (radians), and whether the
@@ -177,6 +185,8 @@ func reset(pos: Vector3) -> void:
 	_flip_inverted = false
 	tumbling = false
 	_off_floor = 0.0
+	soft_landing = false
+	_landed_clean = false
 	_settle_time = 0.0
 	_stuck = false
 	_last_fwd = Vector3.FORWARD
@@ -204,6 +214,17 @@ func throw(pos: Vector3, vel: Vector3) -> void:
 	_prone = 1.0
 	body.set_pose("swan")
 	reset_physics_interpolation()
+
+
+## Running a touchdown out to a stop, for the title reel's good landings.
+func _land_clean() -> void:
+	mode = Mode.GROUND
+	_off_floor = 0.0
+	_landed_clean = true
+	has_landed = true
+	wings_open = false
+	body.set_wings(false)
+	landed_clean.emit()
 
 
 func release() -> void:
@@ -244,13 +265,14 @@ func blast(from: Vector3) -> void:
 ## A mine's pressure wave throws the flier off course and rolls them over.
 func shove(from: Vector3, strength: float) -> void:
 	var away := (global_position - from).normalized()
-	velocity += (away + Vector3.UP * 0.25).normalized() * shock_push * strength
-	att = (att * Basis(Vector3.BACK, randf_range(-1.6, 1.6) * strength)).orthonormalized()
+	var heavy: float = body.traits()["mass"]
+	velocity += (away + Vector3.UP * 0.25).normalized() * shock_push * strength / heavy
+	att = (att * Basis(Vector3.BACK, randf_range(-1.6, 1.6) * strength / heavy)).orthonormalized()
 
 
 ## A slow fragment knocks the flier off line without doing damage.
 func bump(impact: Vector3) -> void:
-	velocity += impact.limit_length(bump_limit)
+	velocity += impact.limit_length(bump_limit) / body.traits()["mass"]
 
 
 ## Sends a torn-off wing spinning away as its own physics object.
@@ -346,7 +368,7 @@ func _ground_step(delta: float, inp: Vector2) -> void:
 		v += r * inp.x * ramp_steer * delta
 		var sp := v.length()
 		if sp > 0.0001:
-			v *= maxf(sp - ramp_friction * delta, 0.0) / sp
+			v *= maxf(sp - (LANDING_FRICTION if _landed_clean else ramp_friction) * delta, 0.0) / sp
 	velocity = v
 
 
@@ -360,6 +382,12 @@ func _cl(a: float) -> float:
 func _air_step(delta: float, inp: Vector2) -> void:
 	var v := velocity
 	var sp := v.length()
+	# The flier's build: lift and drag scale the air's forces, and a heavier
+	# body gets pushed about less by all of them (wind included).
+	var tr: Dictionary = body.traits()
+	var heavy: float = tr["mass"]
+	var lift_m: float = tr["lift"] / heavy
+	var drag_m: float = tr["drag"] / heavy
 	v += Vector3.DOWN * gravity * delta
 
 	if sp > 0.5:
@@ -413,16 +441,16 @@ func _air_step(delta: float, inp: Vector2) -> void:
 		var q := lift_k * sp * sp
 		# A headwind adds to the air over the wings, so it adds lift but not drag.
 		var air_sp := sp + maxf(-vd.dot(wind), 0.0)
-		var lift := clampf(lift_k * air_sp * air_sp * cl * (1.0 + ground_effect_lift * ge), -max_g * gravity, max_g * gravity)
+		var lift := clampf(lift_k * lift_m * air_sp * air_sp * cl * (1.0 + ground_effect_lift * ge), -max_g * gravity, max_g * gravity)
 		v += lift_dir * lift * delta
-		v -= vd * q * (cd0 + cdi * cl * cl) * (1.0 - ground_effect_drag * ge) * delta
+		v -= vd * q * drag_m * (cd0 + cdi * cl * cl) * (1.0 - ground_effect_drag * ge) * delta
 		v += Vector3(vd.x, 0, vd.z) * ground_effect_push * ge * clampf((ground_effect_top_speed - sp) / 10.0, 0.0, 1.0) * delta
-		v += wind * wind_factor * delta
+		v += wind * wind_factor / heavy * delta
 	elif sp > 0.0:
 		var a := deg_to_rad(aoa)
 		var flat := sin(a) * sin(a)
-		v -= v / sp * air_drag_closed * (1.0 + swan_drag * flat) * sp * sp * delta
-		v += wind * wind_factor * 0.4 * delta
+		v -= v / sp * air_drag_closed * drag_m * (1.0 + swan_drag * flat) * sp * sp * delta
+		v += wind * wind_factor * 0.4 / heavy * delta
 		if has_launched:
 			# Lift acts through the back, so rolling turns; the base part fades as
 			# the dive steepens and the rest comes from the body's angle to the air.
@@ -431,7 +459,7 @@ func _air_step(delta: float, inp: Vector2) -> void:
 			if lift_dir.length() > 0.01:
 				var base := gravity * swan_lift * (1.0 + 0.5 * ge) * minf(sp / skim_speed, 1.0) * sqrt(maxf(1.0 - vd.y * vd.y, 0.0))
 				var body_lift := clampf(swan_body_lift * sp * sp * sin(2.0 * a), -2.0 * gravity, 2.0 * gravity)
-				v += lift_dir.normalized() * (base + body_lift) * delta
+				v += lift_dir.normalized() * (base + body_lift) * lift_m * delta
 	bank = rad_to_deg(atan2(-att.x.y, att.y.y))
 	velocity = v
 
@@ -477,7 +505,9 @@ func _post_move(delta: float, pre_vel: Vector3) -> void:
 						launched.emit()
 		Mode.AIR:
 			air_time += delta
-			if _hit != null and _hit != ramp_body and has_launched:
+			if soft_landing and _on_floor and _hit != ramp_body and has_launched:
+				_land_clean()
+			elif _hit != null and _hit != ramp_body and has_launched:
 				_start_ragdoll(pre_vel, _hit)
 			elif _on_floor:
 				mode = Mode.GROUND
@@ -672,7 +702,7 @@ func _process(delta: float) -> void:
 			var speed := velocity.length()
 			var stride := lerpf(2.2, 7.0, clampf(speed / 45.0, 0.0, 1.0))
 			body.run_rate = maxf(TAU * speed / stride, 5.0)
-			body.set_pose("run")
+			body.set_pose("cheer" if _landed_clean and speed < 1.5 else "run")
 		Mode.AIR:
 			if wings_open:
 				prone = 1.0
