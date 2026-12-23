@@ -7,6 +7,8 @@ const TargetScript := preload("res://scripts/target.gd")
 const LIP := Vector3(0, 95, 300)
 ## Length of each slice of the ramp's centreline.
 const SEG := 4.0
+## 240 m of ramp.
+const RAMP_SEGMENTS := 60
 const RAMP_WIDTH := 12.0
 const RAIL_H := 1.5
 const TARGET_TOP := 2.5
@@ -109,24 +111,27 @@ func add_ripple(at: Vector3, strength: float) -> void:
 
 
 func _build_ramp() -> void:
-	# Integrate a curved centreline: a flat start that eases over into a steep
-	# drop, flattening out, then a steep kicker that throws the flier up.
-	# Forward is -Z.
+	# Integrate a curved centreline: a short flat start that tips over into a
+	# very steep drop, flattening out, then a steep kicker that throws the
+	# flier up. Short, so it's steep: the drop is what builds the speed.
+	# Forward is -Z; d is the distance along the ramp.
 	var pts := PackedVector3Array()
 	var p := Vector3.ZERO
 	pts.append(p)
-	var n := 90
-	for i in n:
-		var t := float(i) / float(n - 1)
+	for i in RAMP_SEGMENTS:
+		var d := i * SEG
 		var ang: float
-		if t < 0.12:
-			ang = lerpf(0.0, -8.0, smoothstep(0.0, 0.12, t))  # Flat start, easing over.
-		elif t < 0.3:
-			ang = lerpf(-8.0, -55.0, smoothstep(0.12, 0.3, t))
-		elif t < 0.8:
-			ang = lerpf(-55.0, -5.0, smoothstep(0.3, 0.8, t))
+		if d < 12.0:
+			ang = lerpf(0.0, -10.0, smoothstep(0.0, 12.0, d))  # Flat start, easing over.
+		elif d < 36.0:
+			# 60 degrees at most: any steeper and it no longer counts as floor.
+			ang = lerpf(-10.0, -60.0, smoothstep(12.0, 36.0, d))
+		elif d < 110.0:
+			ang = -60.0
+		elif d < 178.0:
+			ang = lerpf(-60.0, -5.0, smoothstep(110.0, 180.0, d))
 		else:
-			ang = lerpf(-5.0, 45.0, smoothstep(0.82, 1.0, t))  # A steep kicker.
+			ang = lerpf(-5.0, 45.0, smoothstep(182.0, 240.0, d))  # A steep kicker.
 		var r := deg_to_rad(ang)
 		p += Vector3(0, sin(r), -cos(r)) * SEG
 		pts.append(p)
@@ -393,13 +398,13 @@ func _box_verts(st: SurfaceTool, c: Vector3, size: Vector3, col: Color) -> void:
 func _build_targets() -> void:
 	var K := TargetScript.Kind
 	var defs := [
-		[Vector3(0, 0, -240), K.DISC, 20.0, [10, 20, 30, 50, 100], "THE BIG ONE"],
-		[Vector3(-80, 0, -350), K.MOVER, 13.0, [20, 50, 80, 120, 200], "THE DRIFTER"],
-		[Vector3(85, 0, -380), K.SPLITTER, 21.0, [50, 100, 200, 300, 400], "THE SPLITTER"],
-		[Vector3(0, 0, -500), K.PYRAMID, 18.0, [50, 100, 200, 300, 500], "THE PYRAMID"],
-		[Vector3(-140, 0, -210), K.DISC, 9.0, [30, 60, 100, 150, 250], "LEFT FLANK"],
-		[Vector3(140, 0, -240), K.DISC, 9.0, [30, 60, 100, 150, 250], "RIGHT FLANK"],
-		[PINPRICK_AT, K.PINPRICK, 2.5, [1000], "THE PINPRICK"],
+		[Vector3(0, 0, -240), K.DISC, 30.0, [10, 20, 30, 50, 100], "THE BIG ONE"],
+		[Vector3(-80, 0, -350), K.MOVER, 19.5, [20, 50, 80, 120, 200], "THE DRIFTER"],
+		[Vector3(85, 0, -380), K.SPLITTER, 31.5, [50, 100, 200, 300, 400], "THE SPLITTER"],
+		[Vector3(0, 0, -500), K.PYRAMID, 27.0, [50, 100, 200, 300, 500], "THE PYRAMID"],
+		[Vector3(-140, 0, -210), K.DISC, 13.5, [30, 60, 100, 150, 250], "LEFT FLANK"],
+		[Vector3(140, 0, -240), K.DISC, 13.5, [30, 60, 100, 150, 250], "RIGHT FLANK"],
+		[PINPRICK_AT, K.PINPRICK, 3.8, [1000], "THE PINPRICK"],
 	]
 	for d in defs:
 		var t := TargetScript.new()

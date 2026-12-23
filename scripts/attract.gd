@@ -12,7 +12,7 @@ const PlayerScript := preload("res://scripts/player.gd")
 ## frame of travel (x right, y up, z further along).
 const SHOTS := [
 	{"t": 0, "aim": Vector3(-5, 0, 3), "yaw": 25.0, "dive": 55.0, "speed": 60.0, "cam": Vector3(-11, 1.8, 6)},
-	{"t": 3, "aim": Vector3(0, 5, 0), "yaw": -70.0, "dive": 18.0, "speed": 52.0, "cam": Vector3(18, 1.0, -12)},
+	{"t": 3, "aim": Vector3(0, 5, 0), "yaw": -70.0, "dive": 18.0, "speed": 52.0, "cam": Vector3(44, 8.0, -30)},
 	{"t": 4, "aim": Vector3(-3, 0, 0), "yaw": 95.0, "dive": 14.0, "speed": 46.0, "cam": Vector3(9, 1.6, 7)},
 	{"t": 1, "aim": Vector3(0, 0, 0), "yaw": 160.0, "dive": 62.0, "speed": 64.0, "cam": Vector3(-14, 5.0, 3)},
 	{"t": 5, "aim": Vector3(2, 0, 1), "yaw": -40.0, "dive": 40.0, "speed": 58.0, "cam": Vector3(-9, 2.0, 8)},

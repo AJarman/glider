@@ -17,6 +17,7 @@ const CONTROLS := [
 	["Steer / roll", "A D or LEFT RIGHT", "Stick or D-pad left, right", "Left thumb left, right"],
 	["Pull up (hold to loop)", "S or DOWN", "Stick or D-pad down", "Left thumb down"],
 	["Wings", "SPACE", "{wings} or shoulder buttons", "WINGS button"],
+	["Tumble (hold; pull up to flip backwards)", "SHIFT or E", "{tumble} or right trigger", "TUMBLE button"],
 	["Choose spins (score x1 to x5)", "A D or LEFT RIGHT", "Stick or D-pad left, right", "Left thumb left, right"],
 	["Skip / next / spin", "ENTER or SPACE", "{next}", "GO button"],
 	["Change flier", "C", "{flier}", "FLIER button"],

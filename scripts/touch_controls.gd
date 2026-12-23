@@ -74,6 +74,7 @@ func _layout() -> void:
 	_buttons = {
 		"wings": [Vector2(s.x - 330.0, s.y - 120.0), big, wings_label, ["wings", "next"]],
 		"flier": [Vector2(s.x - 470.0, s.y - 70.0), 44.0, "FLIER", ["flier"]],
+		"tumble": [Vector2(s.x - 150.0, s.y - 200.0), 58.0, "TUMBLE", ["tumble"]],
 		"restart": [Vector2(s.x * 0.5 + 100.0, 56.0), 36.0, "RETRY", ["restart"]],
 		"pause": [Vector2(s.x * 0.5 + 186.0, 56.0), 36.0, "II", ["pause"]],
 	}

@@ -24,6 +24,9 @@ const SPIN_HOLD := 0.9
 const STEP_GAP := 0.24
 ## Seconds the intro flyby spends on each target.
 const FLYBY_EACH := 2.8
+## Points for each flip in the air, doubled for one done wings shut after
+## having flown with them open.
+const FLIP_POINTS := 50
 
 enum State { READY, RAMP, FLIGHT, LANDED, RESULT, GAME_OVER, ROULETTE, TITLE, FLYBY, SPIN_PICK }
 
@@ -70,8 +73,6 @@ var _forced_spins := 0
 ## Autoplay hugs the water to ride the ground effect (--skim).
 var _auto_skim := false
 var _auto_log := 0.0
-## Whether this flight has had its "GROUND EFFECT!" pop yet.
-var _ge_shown := false
 ## Set by --target=N to aim the autopilot at one target.
 var _forced_target := -1
 var _flyby: Array = []
@@ -80,6 +81,12 @@ var _stride := 0.0
 var _step_wait := 0.0
 var _bleeding := false
 var _trail_last := Vector3.ZERO
+## Flip points earned this attempt, banked when it ends.
+var _flip_points := 0
+var _flips := 0
+## Modifiers come out of a shuffled bag, two of each, so over a game every one
+## turns up about as often as the others rather than in lucky streaks.
+var _mod_bag: Array = []
 
 
 func _ready() -> void:
@@ -101,6 +108,7 @@ func _ready() -> void:
 	player.splashed.connect(_on_splashed)
 	player.skimmed.connect(_on_skimmed)
 	player.crashed.connect(_on_crashed)
+	player.flipped.connect(_on_flipped)
 
 	cam = CameraScript.new()
 	cam.player = player
@@ -201,7 +209,8 @@ func _setup_input() -> void:
 	_action("wings", [KEY_SPACE], wings_buttons, [])
 	_action("restart", [KEY_R], [JOY_BUTTON_BACK], [])
 	_action("next", [KEY_ENTER, KEY_KP_ENTER], wings_buttons, [])
-	_action("flier", [KEY_C], [JOY_BUTTON_Y, JOY_BUTTON_X], [])
+	_action("flier", [KEY_C], [JOY_BUTTON_Y], [])
+	_action("tumble", [KEY_SHIFT, KEY_E], [JOY_BUTTON_X], [[JOY_AXIS_TRIGGER_RIGHT, 1.0]])
 	_action("pause", [KEY_ESCAPE, KEY_P], [JOY_BUTTON_START], [])
 	# Look around a little: right stick, or I J K L.
 	_action("look_left", [KEY_J], [], [[JOY_AXIS_RIGHT_X, -1.0]])
@@ -382,6 +391,8 @@ func _web_renderer() -> bool:
 func _start_round(spin := true) -> void:
 	state = State.READY
 	state_time = 0.0
+	_flip_points = 0
+	_flips = 0
 	_auto_dropping = false
 	var strength := rng.randf_range(0.0, 1.5 + 0.5 * round_num)
 	var ang := rng.randf_range(0.0, TAU)
@@ -459,6 +470,11 @@ func _next_spin() -> void:
 		_spin_result = _forced_mods[_spin_index] if _spin_index < _forced_mods.size() else -1
 	else:
 		_spin_result = ModifiersScript.roll(rng)
+		if _spin_result >= 0:
+			if _mod_bag.is_empty():
+				_mod_bag = ModifiersScript.Mod.values() + ModifiersScript.Mod.values()
+				_mod_bag.shuffle()
+			_spin_result = _mod_bag.pop_back()
 	_spin_stopped = false
 	state_time = 0.0
 	var title := _wheel_title()
@@ -668,11 +684,6 @@ func _update_audio(delta: float) -> void:
 
 ## A low rattle down the ramp, and buffeting in a fast dive or a hurricane.
 func _update_hum(rush: float) -> void:
-	# Teach the trick: the first good ride on the cushion over the water.
-	if state == State.FLIGHT and not _ge_shown and player.ground_effect > 0.35:
-		_ge_shown = true
-		hud.pop("GROUND EFFECT!", Color(0.5, 1.0, 0.95))
-		Rumble.pulse(0.3, 0.2, 0.2)
 	var weak := 0.0
 	var strong := 0.0
 	if state == State.RAMP and player.mode == PlayerScript.Mode.GROUND:
@@ -770,10 +781,12 @@ func _update_atmosphere() -> void:
 		sky = 0.7
 		light = 0.55
 	if mods.has(ModifiersScript.Mod.CLOUD):
+		# Nearly clear between the banks; a white-out inside one.
+		var cover := mods.cloud_cover(cam.global_position)
 		color = Color(0.82, 0.85, 0.89)
-		density = 0.012 * (1.0 + 0.5 * (mods.count(ModifiersScript.Mod.CLOUD) - 1))
-		sky = 1.0
-		light = 0.7
+		density = lerpf(0.003, 0.06 * (1.0 + 0.5 * (mods.count(ModifiersScript.Mod.CLOUD) - 1)), cover)
+		sky = lerpf(0.35, 1.0, cover)
+		light = lerpf(0.85, 0.65, cover)
 	if cam.global_position.y < 0.0:
 		color = Color(0.03, 0.2, 0.34)
 		density = 0.03
@@ -790,7 +803,6 @@ func _on_launched() -> void:
 	if autoplay: print("launch v=%.1f pos=%s" % [player.velocity.length(), player.global_position])
 	state = State.FLIGHT
 	state_time = 0.0
-	_ge_shown = false
 	hud.show_banner("FLY!", "{wings} to pop your wings", Color(1, 1, 1), 1.2, 0.9)
 	sfx.play("launch")
 	Rumble.pulse(0.6, 0.7, 0.35)
@@ -892,8 +904,8 @@ func _on_settled() -> void:
 	var base := 0
 	for t in level.targets:
 		base = maxi(base, t.score_at(p))
-	var score := base * round_mult
-	if autoplay: print("settled score=%d x%d pos=%s" % [base, round_mult, p])
+	var score := (base + _flip_points) * round_mult
+	if autoplay: print("settled score=%d flips=%d x%d pos=%s" % [base, _flip_points, round_mult, p])
 	_cur().total += score
 	# A body stuck on by the Magnet rides along, so its target can keep moving.
 	_freeze_targets(not player.is_stuck())
@@ -903,15 +915,36 @@ func _on_settled() -> void:
 	_refresh_status()
 	if base > 0:
 		var praise := "Nice landing!" if base < 100 else "JACKPOT!" if base >= 1000 else "BULLSEYE!" if base >= 300 else "Great shot!"
+		if _flip_points > 0:
+			praise = "%s  ·  %s" % [praise, _flip_text()]
 		if round_mult > 1:
-			praise = "%d x%d  ·  %s" % [base, round_mult, praise]
+			praise = "x%d  ·  %s" % [round_mult, praise]
 		hud.show_banner("+%d" % score, praise, TargetScript.SCORE_COLORS[base].lerp(Color.WHITE, 0.2), 0.0, 0.9)
 		sfx.play("perfect" if base >= 100 else "score")
 		var joy := clampf(base / 300.0, 0.2, 1.0)
 		Rumble.pulse(joy, joy * 0.6, 0.2 + joy * 0.5)
+	elif _flip_points > 0:
+		hud.show_banner("+%d" % score, "Off target  ·  " + _flip_text(), Color(0.8, 0.85, 1.0), 0.0)
+		sfx.play("miss")
 	else:
 		hud.show_banner("MISS", "Off target", Color(0.8, 0.85, 1.0), 0.0)
 		sfx.play("miss")
+
+
+## "3 flips +200"
+func _flip_text() -> String:
+	return "%d flip%s +%d" % [_flips, "" if _flips == 1 else "s", _flip_points]
+
+
+func _on_flipped(bonus: bool) -> void:
+	if state != State.FLIGHT:
+		return
+	var points := FLIP_POINTS * (2 if bonus else 1)
+	_flips += 1
+	_flip_points += points
+	hud.pop("FLIP! +%d" % points if not bonus else "WINGLESS FLIP! +%d" % points, Color(1, 0.85, 0.3) if not bonus else Color(1, 0.5, 0.9))
+	sfx.play("kira", 0.05)
+	Rumble.pulse(0.2, 0.3, 0.1)
 
 
 func _on_splashed() -> void:
@@ -922,7 +955,11 @@ func _on_splashed() -> void:
 	state = State.RESULT
 	state_time = 0.0
 	cam.orbit = true
-	hud.show_banner("SPLASH!", "Into the drink…", Color(0.7, 0.92, 1.0), 1.5, 0.7)
+	# Flips still count, even if the landing was wet.
+	_cur().total += _flip_points * round_mult
+	_refresh_status()
+	var sub := "Into the drink…" if _flip_points == 0 else "Into the drink…  ·  " + _flip_text()
+	hud.show_banner("SPLASH!", sub, Color(0.7, 0.92, 1.0), 1.5, 0.7)
 	sfx.play("splash", 0.06)
 	Rumble.pulse(0.5, 0.4, 0.4)
 	sfx.play("miss", 0.0, 0.7)

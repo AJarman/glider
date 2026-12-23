@@ -32,6 +32,12 @@ const ANY_CHANCE := 2.0 / 3.0
 ## Players pick how many spins to take, from 1 to this; each one multiplies
 ## the round's score and stacks another roll of the wheel.
 const MAX_SPINS := 5
+## Thick Cloud's banks, and how many more each repeat adds.
+const CLOUD_BANKS := 12
+const CLOUD_BANKS_MORE := 6
+## Roughly where flights go: off the kicker, high, then down to the targets.
+const CLOUD_LINE_FROM := Vector3(0, 210, 210)
+const CLOUD_LINE_TO := Vector3(0, 20, -420)
 const MINE_COUNT := 26
 ## Mines hang between the ramp and the far targets, up to the launch height.
 const MINE_NEAR := -500.0
@@ -76,6 +82,9 @@ var _shocks: Array[Dictionary] = []
 var _warning: OmniLight3D
 var _beep_wait := 0.0
 var _flash := 0.0
+## Thick Cloud's banks: centre and radius.
+var _banks: Array[Vector4] = []
+var _bank_nodes: Array[Node3D] = []
 var _weather: Array[CPUParticles3D] = []
 var _time := 0.0
 var _clouds: Array[ShardCloud] = []
@@ -182,6 +191,10 @@ func clear() -> void:
 	for w in _weather:
 		w.queue_free()
 	_weather.clear()
+	for b in _bank_nodes:
+		b.queue_free()
+	_bank_nodes.clear()
+	_banks.clear()
 	player.sticky = false
 
 
@@ -538,6 +551,8 @@ func _explosion(at: Vector3) -> void:
 	t.tween_callback(flash.queue_free)
 
 
+## Thick Cloud: banks of it hanging over the course, dense inside and clear
+## between, so the view comes and goes. Two sit low over the targets.
 func _add_clouds() -> void:
 	var fade := Gradient.new()
 	fade.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, 0)])
@@ -554,19 +569,55 @@ func _add_clouds() -> void:
 	mat.albedo_texture = soft
 	mat.disable_receive_shadows = true
 	var quad := QuadMesh.new()
-	quad.size = Vector2(26, 26)
+	# Big puffs, so a bank reads as one mass of cloud rather than blobs.
+	quad.size = Vector2(90, 90)
 	quad.material = mat
-	var p := _weather_particles(35 * count(Mod.CLOUD), 7.0)
-	p.emission_box_extents = Vector3(70, 30, 70)
-	p.spread = 180.0
-	p.initial_velocity_min = 0.5
-	p.initial_velocity_max = 2.0
-	p.gravity = Vector3.ZERO
 	var alpha := Gradient.new()
-	alpha.colors = PackedColorArray([Color(1, 1, 1, 0), Color(0.93, 0.95, 0.97, 0.3), Color(1, 1, 1, 0)])
-	alpha.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
-	p.color_ramp = alpha
-	p.mesh = quad
+	alpha.colors = PackedColorArray([Color(1, 1, 1, 0), Color(0.93, 0.95, 0.97, 0.6), Color(0.93, 0.95, 0.97, 0.6), Color(1, 1, 1, 0)])
+	alpha.offsets = PackedFloat32Array([0.0, 0.2, 0.8, 1.0])
+
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var n := count(Mod.CLOUD)
+	for i in CLOUD_BANKS + CLOUD_BANKS_MORE * (n - 1):
+		var at: Vector3
+		if i < 2:
+			var t: Node3D = level.targets[rng.randi_range(0, level.targets.size() - 2)]
+			at = t.global_position + Vector3(rng.randf_range(-25, 25), rng.randf_range(10, 20), rng.randf_range(-25, 25))
+		elif i % 3 != 0:
+			# Strung along the usual line from the lip down to the targets.
+			var u := rng.randf()
+			at = CLOUD_LINE_FROM.lerp(CLOUD_LINE_TO, u) + Vector3(rng.randf_range(-80, 80), rng.randf_range(-40, 40), rng.randf_range(-30, 30))
+		else:
+			at = Vector3(rng.randf_range(-160, 160), rng.randf_range(30, 240), rng.randf_range(-560, 260))
+		var r := rng.randf_range(42.0, 65.0)
+		_banks.append(Vector4(at.x, at.y, at.z, r))
+		var p := CPUParticles3D.new()
+		p.amount = 18
+		p.lifetime = 12.0
+		p.preprocess = 12.0
+		p.local_coords = false
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		p.emission_sphere_radius = r * 0.55
+		p.spread = 180.0
+		p.initial_velocity_min = 0.3
+		p.initial_velocity_max = 1.2
+		p.gravity = Vector3.ZERO
+		p.color_ramp = alpha
+		p.mesh = quad
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		p.position = at
+		add_child(p)
+		_bank_nodes.append(p)
+
+
+## How deep in cloud a point is: 0 in clear air, 1 in the heart of a bank.
+func cloud_cover(at: Vector3) -> float:
+	var deepest := 0.0
+	for b in _banks:
+		var d := at.distance_to(Vector3(b.x, b.y, b.z))
+		deepest = maxf(deepest, 1.0 - smoothstep(b.w * 0.45, b.w * 1.05, d))
+	return deepest
 
 
 func _add_rain(wind: Vector3) -> void:

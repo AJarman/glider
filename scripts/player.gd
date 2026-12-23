@@ -10,6 +10,9 @@ signal splashed
 signal skimmed
 signal wings_changed(open: bool)
 signal crashed(at: Vector3, normal: Vector3, vel: Vector3)
+## A full somersault in the air; bonus if it was done wings shut after
+## having had them open.
+signal flipped(bonus: bool)
 
 const HumanoidScript := preload("res://scripts/humanoid.gd")
 const RagdollScript := preload("res://scripts/ragdoll.gd")
@@ -19,7 +22,7 @@ enum Mode { FROZEN, GROUND, AIR, RAGDOLL, SINK }
 @export_group("Ramp")
 @export var gravity := 12.0
 @export var ramp_friction := 1.0
-@export var ramp_push := 4.0
+@export var ramp_push := 8.0
 @export var ramp_steer := 9.0
 
 @export_group("Glide")
@@ -47,6 +50,10 @@ enum Mode { FROZEN, GROUND, AIR, RAGDOLL, SINK }
 @export var swan_drag := 8.0
 @export var swan_body_lift := 0.008
 @export var wind_factor := 0.25
+## Holding tumble spins the flier head over heels this fast (degrees/s) with
+## the wings shut; open wings fight it, so it's much slower with them out.
+@export var tumble_rate := 420.0
+@export var tumble_rate_open := 140.0
 
 @export_group("Water")
 ## Ground effect starts at skim_speed and is full strength 15 m/s above it.
@@ -94,6 +101,13 @@ var sticky := false
 ## A mine has blown the wings off; they're back next attempt.
 var wings_lost := false
 var ragdoll: Node3D
+## Held tumble this step (the tumble action, or set by a script).
+var tumbling := false
+var _opened_wings := false
+## Head-over-heels turn since the last flip (radians), and whether the
+## flier has been upside down in it: a banked turn alone never counts.
+var _flip_turn := 0.0
+var _flip_inverted := false
 
 var body: Node3D
 var visual_root: Node3D
@@ -158,6 +172,10 @@ func reset(pos: Vector3) -> void:
 	bank = 0.0
 	air_time = 0.0
 	wings_lost = false
+	_opened_wings = false
+	_flip_turn = 0.0
+	_flip_inverted = false
+	tumbling = false
 	_off_floor = 0.0
 	_settle_time = 0.0
 	_stuck = false
@@ -203,6 +221,8 @@ func set_wings(open: bool) -> void:
 		if absf(up.dot(vd)) > 0.95:
 			up = Vector3.BACK
 		att = Basis.looking_at(vd, up)
+	if open:
+		_opened_wings = true
 	if open != wings_open:
 		wings_changed.emit(open)
 	wings_open = open
@@ -293,6 +313,8 @@ func _physics_process(delta: float) -> void:
 	if mode == Mode.AIR and input_override == null and Input.is_action_just_pressed("wings"):
 		set_wings(not wings_open)
 
+	if input_override == null:
+		tumbling = Input.is_action_pressed("tumble")
 	var inp := _get_input()
 	var pre_vel := velocity
 	if mode == Mode.GROUND:
@@ -364,7 +386,21 @@ func _air_step(delta: float, inp: Vector2) -> void:
 			rate.x = -(swan_pitch + swan_stick_pitch * absf(stick.y)) * (a - deg_to_rad(stick.y * swan_max_aoa))
 			rate.z = deg_to_rad(-stick.x * swan_roll_rate) if absf(stick.x) > 0.1 else deg_to_rad(bank) * 2.0
 		rate.y = -yaw_stability * stab * beta
+		if tumbling and has_launched:
+			# Forward flips, or back flips while pulling up.
+			var way := 1.0 if inp.y > 0.3 else -1.0
+			# Let it go head over heels: no weathervaning or self-levelling
+			# twisting the somersault into a corkscrew. The stick still rolls.
+			rate.y = 0.0
+			if not wings_open:
+				rate.z = deg_to_rad(-inp.x * swan_roll_rate) if absf(inp.x) > 0.1 else 0.0
+			if wings_open:
+				rate.x = rate.x * 0.05 + way * deg_to_rad(tumble_rate_open)
+			else:
+				rate.x = way * deg_to_rad(tumble_rate)
+		var before := att
 		att = (att * Basis.from_euler(rate * delta)).orthonormalized()
+		_count_flips(before)
 
 	var ge := _ground_effect(sp)
 	ground_effect = ge
@@ -398,6 +434,24 @@ func _air_step(delta: float, inp: Vector2) -> void:
 				v += lift_dir.normalized() * (base + body_lift) * delta
 	bank = rad_to_deg(atan2(-att.x.y, att.y.y))
 	velocity = v
+
+
+## Adds up the head-over-heels turn (about the flier's own side axis); each
+## full turn that went through upside down is a flip.
+func _count_flips(before: Basis) -> void:
+	if not has_launched:
+		return
+	var q := Quaternion((before.transposed() * att).orthonormalized())
+	var angle := q.get_angle()
+	if angle > 0.00001:
+		_flip_turn += (q.get_axis() * angle).x
+	if att.y.y < -0.3:
+		_flip_inverted = true
+	if absf(_flip_turn) >= TAU:
+		_flip_turn -= signf(_flip_turn) * TAU
+		if _flip_inverted:
+			flipped.emit(_opened_wings and not wings_open)
+		_flip_inverted = false
 
 
 ## 0 to 1: strongest at high speed right on the water.

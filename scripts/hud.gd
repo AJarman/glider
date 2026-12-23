@@ -32,17 +32,17 @@ class WindArrow extends Control:
 		draw_colored_polygon(PackedVector2Array([tip + d * 4.0, tip - d * 8.0 + perp * 8.0, tip - d * 8.0 - perp * 8.0]), Color.WHITE)
 
 
-const KEYBOARD_HELP := "Ramp: W push · A/D steer      Air: {wings} wings · S pull up (hold to loop) · W push · A/D roll      {retry} retry      {pause} pause"
-const GAMEPAD_HELP := "Stick or D-pad: up push · left/right steer · down pull up      Right stick look      {wings} wings      {retry} retry      {pause} pause"
-const KEYBOARD_NAMES := {"wings": "SPACE", "next": "ENTER", "flier": "C", "retry": "R", "pause": "ESC"}
-const TOUCH_HELP := "Left thumb: up push · sides steer · down pull up      Right thumb drag: look      {wings} button: wings"
-const TOUCH_NAMES := {"wings": "WINGS", "next": "GO", "flier": "FLIER", "retry": "RETRY", "pause": "II"}
+const KEYBOARD_HELP := "Ramp: W push · A/D steer      Air: {wings} wings · S pull up (hold to loop) · W push · A/D roll · {tumble} tumble      {retry} retry      {pause} pause"
+const GAMEPAD_HELP := "Stick or D-pad: up push · left/right steer · down pull up      Right stick look      {wings} wings      {tumble} tumble      {retry} retry      {pause} pause"
+const KEYBOARD_NAMES := {"wings": "SPACE", "next": "ENTER", "flier": "C", "retry": "R", "pause": "ESC", "tumble": "SHIFT"}
+const TOUCH_HELP := "Left thumb: up push · sides steer · down pull up      Right thumb drag: look      {wings} button: wings · {tumble}: flip"
+const TOUCH_NAMES := {"wings": "WINGS", "next": "GO", "flier": "FLIER", "retry": "RETRY", "pause": "II", "tumble": "TUMBLE"}
 ## Godot numbers buttons by position, so only the printed labels differ.
 const PAD_NAMES := {
-	"xbox": {"wings": "A", "next": "A", "flier": "Y", "retry": "VIEW", "pause": "MENU"},
-	"playstation": {"wings": "CROSS", "next": "CROSS", "flier": "TRIANGLE", "retry": "SHARE", "pause": "OPTIONS"},
-	"nintendo": {"wings": "B", "next": "B", "flier": "X", "retry": "MINUS", "pause": "PLUS"},
-	"generic": {"wings": "A", "next": "A", "flier": "Y", "retry": "SELECT", "pause": "START"},
+	"xbox": {"wings": "A", "next": "A", "flier": "Y", "retry": "VIEW", "pause": "MENU", "tumble": "X"},
+	"playstation": {"wings": "CROSS", "next": "CROSS", "flier": "TRIANGLE", "retry": "SHARE", "pause": "OPTIONS", "tumble": "SQUARE"},
+	"nintendo": {"wings": "B", "next": "B", "flier": "X", "retry": "MINUS", "pause": "PLUS", "tumble": "Y"},
+	"generic": {"wings": "A", "next": "A", "flier": "Y", "retry": "SELECT", "pause": "START", "tumble": "X"},
 }
 const PAD_FAMILIES := {
 	"xbox": "xbox", "xinput": "xbox", "microsoft": "xbox",

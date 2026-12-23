@@ -25,13 +25,13 @@ const SCORE_COLORS := {
 	1000: Color(1.0, 0.95, 0.5),
 }
 const RIM := 0.5
-const BASE_H := 1.2
+const BASE_H := 2.4
 ## A body counts as on a surface from just under it to this far above it.
 const ABOVE := 2.5
 const BELOW := 0.5
-const MOVER_SWING := 22.0
+const MOVER_SWING := 30.0
 const MOVER_PERIOD := 11.0
-const SPLIT_GAP := 7.0  # How far each wedge slides out from the middle.
+const SPLIT_GAP := 10.0  # How far each wedge slides out from the middle.
 const SPLIT_PERIOD := 9.0
 const SPLIT_PIECES := 6
 const TIER_H := 2.5
