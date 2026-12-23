@@ -13,6 +13,8 @@ signal crashed(at: Vector3, normal: Vector3, vel: Vector3)
 ## A full somersault in the air; bonus if it was done wings shut after
 ## having had them open.
 signal flipped(bonus: bool)
+## A full roll about the nose.
+signal rolled
 ## Touched down on its feet (only with soft_landing set, for the title reel).
 signal landed_clean
 ## Slid off a deck's edge slowly enough to catch it, and is hanging on.
@@ -147,6 +149,7 @@ var _opened_wings := false
 ## flier has been upside down in it: a banked turn alone never counts.
 var _flip_turn := 0.0
 var _flip_inverted := false
+var _roll_turn := 0.0
 
 var body: Node3D
 var visual_root: Node3D
@@ -214,6 +217,7 @@ func reset(pos: Vector3) -> void:
 	_opened_wings = false
 	_flip_turn = 0.0
 	_flip_inverted = false
+	_roll_turn = 0.0
 	tumbling = false
 	_off_floor = 0.0
 	soft_landing = false
@@ -510,14 +514,23 @@ func _air_step(delta: float, inp: Vector2) -> void:
 
 
 ## Adds up the head-over-heels turn (about the flier's own side axis); each
-## full turn that went through upside down is a flip.
+## full turn that went through upside down is a flip. Only pitching with the
+## wings near level counts: a banked turn or a barrel roll's pull pitches the
+## body round too, but that's turning, not flipping. Full turns about the
+## nose are rolls.
 func _count_flips(before: Basis) -> void:
 	if not has_launched:
 		return
 	var q := Quaternion((before.transposed() * att).orthonormalized())
 	var angle := q.get_angle()
 	if angle > 0.00001:
-		_flip_turn += (q.get_axis() * angle).x
+		var turn := q.get_axis() * angle
+		var level := clampf(1.0 - absf(att.x.y) * 1.6, 0.0, 1.0)
+		_flip_turn += turn.x * level
+		_roll_turn += turn.z
+	if absf(_roll_turn) >= TAU:
+		_roll_turn -= signf(_roll_turn) * TAU
+		rolled.emit()
 	if att.y.y < -0.3:
 		_flip_inverted = true
 	if absf(_flip_turn) >= TAU:

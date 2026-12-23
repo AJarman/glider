@@ -27,6 +27,7 @@ const FLYBY_EACH := 2.8
 ## Points for each flip in the air, doubled for one done wings shut after
 ## having flown with them open.
 const FLIP_POINTS := 10
+const ROLL_POINTS := 10
 
 enum State { READY, RAMP, FLIGHT, LANDED, RESULT, GAME_OVER, ROULETTE, TITLE, FLYBY, SPIN_PICK }
 
@@ -84,6 +85,7 @@ var _trail_last := Vector3.ZERO
 ## Flip points earned this attempt, banked when it ends.
 var _flip_points := 0
 var _flips := 0
+var _rolls := 0
 ## Modifiers come out of a shuffled bag, two of each, so over a game every one
 ## turns up about as often as the others rather than in lucky streaks.
 var _mod_bag: Array = []
@@ -109,6 +111,7 @@ func _ready() -> void:
 	player.skimmed.connect(_on_skimmed)
 	player.crashed.connect(_on_crashed)
 	player.flipped.connect(_on_flipped)
+	player.rolled.connect(_on_rolled)
 	player.clung.connect(_on_clung)
 	player.eaten.connect(_on_eaten)
 
@@ -402,6 +405,7 @@ func _start_round(spin := true) -> void:
 	state_time = 0.0
 	_flip_points = 0
 	_flips = 0
+	_rolls = 0
 	_auto_dropping = false
 	var strength := rng.randf_range(0.0, 1.5 + 0.5 * round_num)
 	var ang := rng.randf_range(0.0, TAU)
@@ -943,12 +947,22 @@ func _on_settled() -> void:
 
 ## "3 flips +200"
 func _flip_text() -> String:
-	return "%d flip%s +%d" % [_flips, "" if _flips == 1 else "s", _flip_points]
+	return "%s +%d" % [_tricks_text(), _flip_points]
+
+
+## "2 flips, 1 roll"
+func _tricks_text() -> String:
+	var parts: Array[String] = []
+	if _flips > 0:
+		parts.append("%d flip%s" % [_flips, "" if _flips == 1 else "s"])
+	if _rolls > 0:
+		parts.append("%d roll%s" % [_rolls, "" if _rolls == 1 else "s"])
+	return ", ".join(parts)
 
 
 ## "3 flips lost"
 func _flips_lost_text() -> String:
-	return "%d flip%s lost" % [_flips, "" if _flips == 1 else "s"]
+	return "%s lost" % _tricks_text()
 
 
 func _on_kraken_rose(at: Vector3) -> void:
@@ -986,6 +1000,16 @@ func _on_clung() -> void:
 	if autoplay: print("clung at=%s" % player.focus())
 	hud.pop("HANGING ON!", Color(1.0, 0.85, 0.4))
 	Rumble.pulse(0.3, 0.5, 0.25)
+
+
+func _on_rolled() -> void:
+	if state != State.FLIGHT:
+		return
+	_rolls += 1
+	_flip_points += ROLL_POINTS
+	hud.pop("BARREL ROLL! +%d" % ROLL_POINTS, Color(0.5, 0.9, 1.0))
+	sfx.play("flip", 0.08, 0.5)
+	Rumble.pulse(0.12, 0.15, 0.08)
 
 
 func _on_flipped(bonus: bool) -> void:
