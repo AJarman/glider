@@ -94,6 +94,8 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if pose == "run":
 		_update_run(delta)
+	elif pose == "struggle":
+		_update_struggle(delta)
 	var p: Dictionary = poses[pose]
 	# Strides are too quick for the usual pose smoothing to keep up with.
 	var k := 1.0 - exp((-90.0 if pose == "run" else -12.0) * delta)
@@ -123,6 +125,30 @@ func _update_run(delta: float) -> void:
 	p["el_r"] = Vector3(1.5 - 0.5 * s, 0, 0)
 	p["spine"] = Vector3(-0.3, 0.3 * s, 0)
 	p["height"] = 0.4 + 0.05 * absf(c)
+
+
+## Thrashing in the water: arms clawing overhead in turn, legs kicking, head
+## tipped back for air. struggle_rate slows as they tire and go under.
+var struggle_rate := 9.0
+var _struggle_phase := 0.0
+
+
+func _update_struggle(delta: float) -> void:
+	_struggle_phase = fmod(_struggle_phase + struggle_rate * delta, TAU * 4.0)
+	var s := sin(_struggle_phase)
+	var c := cos(_struggle_phase)
+	var s2 := sin(_struggle_phase * 1.7 + 1.0)
+	var p: Dictionary = poses["struggle"]
+	p["sh_l"] = Vector3(2.3 + 0.8 * s, 0, -0.5 - 0.35 * c)
+	p["sh_r"] = Vector3(2.3 - 0.8 * s, 0, 0.5 - 0.35 * c)
+	p["el_l"] = Vector3(0.5 + 0.6 * maxf(c, 0.0), 0, 0)
+	p["el_r"] = Vector3(0.5 + 0.6 * maxf(-c, 0.0), 0, 0)
+	p["hip_l"] = Vector3(0.35 + 0.55 * s2, 0, -0.12)
+	p["hip_r"] = Vector3(0.35 - 0.55 * s2, 0, 0.12)
+	p["kn_l"] = Vector3(-0.6 - 0.5 * maxf(s2, 0.0), 0, 0)
+	p["kn_r"] = Vector3(-0.6 - 0.5 * maxf(-s2, 0.0), 0, 0)
+	p["spine"] = Vector3(0.15 * c, 0.35 * s, 0.12 * s2)
+	p["neck"] = Vector3(-0.45, 0.25 * c, 0)
 
 
 func set_pose(p: String) -> void:
@@ -364,6 +390,7 @@ func _build_poses() -> void:
 	# legs together in the dive; arms in close and legs straight in the glide.
 	poses["swan_sleek"] = sym.call(Vector3(0.05, 0, 0.16), Vector3(0.05, 0, 0), Vector3(0, 0, 0.0), Vector3(0, 0, 0), Vector3(0.12, 0, 0), Vector3(0.55, 0, 0), 0.42)
 	poses["glide_sleek"] = sym.call(Vector3(3.05, 0, 0.1), Vector3.ZERO, Vector3(0, 0, 0.0), Vector3(0, 0, 0), Vector3.ZERO, Vector3(0.6, 0, 0), 0.42)
+	poses["struggle"] = sym.call(Vector3(2.3, 0, 0.5), Vector3(0.5, 0, 0), Vector3(0.35, 0, 0.12), Vector3(-0.6, 0, 0), Vector3.ZERO, Vector3(-0.45, 0, 0), 0.42)
 	# Stuck the landing: arms flung up in a V.
 	poses["cheer"] = sym.call(Vector3(2.75, 0, 0.45), Vector3(0.2, 0, 0), Vector3.ZERO, Vector3.ZERO, Vector3(0.1, 0, 0), Vector3(-0.25, 0, 0), 0.42)
 	poses["tuck"] = sym.call(Vector3(1.3, 0, 0.3), Vector3(1.6, 0, 0), Vector3(1.9, 0, 0.1), Vector3(-2.3, 0, 0), Vector3(-0.7, 0, 0), Vector3(0.2, 0, 0), 0.0)

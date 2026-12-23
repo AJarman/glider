@@ -109,6 +109,7 @@ func _ready() -> void:
 	player.skimmed.connect(_on_skimmed)
 	player.crashed.connect(_on_crashed)
 	player.flipped.connect(_on_flipped)
+	player.clung.connect(_on_clung)
 
 	cam = CameraScript.new()
 	cam.player = player
@@ -939,6 +940,14 @@ func _on_settled() -> void:
 ## "3 flips +200"
 func _flip_text() -> String:
 	return "%d flip%s +%d" % [_flips, "" if _flips == 1 else "s", _flip_points]
+
+
+func _on_clung() -> void:
+	if state == State.TITLE:
+		return
+	if autoplay: print("clung at=%s" % player.focus())
+	hud.pop("HANGING ON!", Color(1.0, 0.85, 0.4))
+	Rumble.pulse(0.3, 0.5, 0.25)
 
 
 func _on_flipped(bonus: bool) -> void:

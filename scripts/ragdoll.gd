@@ -34,6 +34,15 @@ var bodies := {}
 ## What a Magnet landing stuck the body to; it rides along as that moves.
 var _anchor: Node3D
 var _anchor_last := Transform3D.IDENTITY
+## Hanging off a deck's edge: the forearms are held at these points on the
+## deck (in its own frame, so a moving deck carries them), reaching there
+## over the first moments of the grab.
+var _grip_on: Node3D
+var _grip_local: Array[Vector3] = []
+var _grip_from: Array[Transform3D] = []
+var _grip_time := 0.0
+const GRIP_REACH := 0.22
+const FOREARM := 0.38
 
 
 func _ready() -> void:
@@ -41,7 +50,9 @@ func _ready() -> void:
 	process_physics_priority = 10
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	if _grip_on != null and is_instance_valid(_grip_on):
+		_hold_grip(delta)
 	if _anchor == null or not is_instance_valid(_anchor):
 		return
 	var xf := _anchor.global_transform
@@ -119,6 +130,44 @@ func build(h: Node3D, vel: Vector3, grippy: bool, stuck := false) -> void:
 		jt.set_param(ConeTwistJoint3D.PARAM_SWING_SPAN, deg_to_rad(link[1]))
 		jt.set_param(ConeTwistJoint3D.PARAM_TWIST_SPAN, deg_to_rad(link[2]))
 	h.follow = bodies
+
+
+## Grabs the deck at two points (left hand, right hand) and hangs on.
+func grab(deck: Node3D, left: Vector3, right: Vector3) -> void:
+	_grip_on = deck
+	_grip_local = [deck.to_local(left), deck.to_local(right)]
+	_grip_from = []
+	_grip_time = 0.0
+	for n in ["el_l", "el_r"]:
+		var rb: RigidBody3D = bodies[n]
+		_grip_from.append(rb.global_transform)
+		rb.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		rb.freeze = true
+	# Hanging, the body swings rather than flailing.
+	for n in bodies:
+		(bodies[n] as RigidBody3D).linear_damp = 1.2
+		(bodies[n] as RigidBody3D).angular_damp = 3.0
+
+
+func is_gripping() -> bool:
+	return _grip_on != null
+
+
+func grip_point() -> Vector3:
+	return _grip_on.to_global((_grip_local[0] + _grip_local[1]) * 0.5)
+
+
+func _hold_grip(delta: float) -> void:
+	_grip_time += delta
+	var k := smoothstep(0.0, GRIP_REACH, _grip_time)
+	# Forearm hangs from the hand: its local -Y (towards the hand) points up.
+	var hang := Basis(Vector3.RIGHT, PI)
+	for i in 2:
+		var rb: RigidBody3D = bodies[["el_l", "el_r"][i]]
+		var hand := _grip_on.to_global(_grip_local[i])
+		var want := Transform3D(hang, hand - hang * Vector3(0, -FOREARM, 0))
+		var from: Transform3D = _grip_from[i]
+		rb.global_transform = from.interpolate_with(want, k)
 
 
 ## Stops the body dead where it lies.

@@ -15,11 +15,17 @@ signal crashed(at: Vector3, normal: Vector3, vel: Vector3)
 signal flipped(bonus: bool)
 ## Touched down on its feet (only with soft_landing set, for the title reel).
 signal landed_clean
+## Slid off a deck's edge slowly enough to catch it, and is hanging on.
+signal clung
 
 const HumanoidScript := preload("res://scripts/humanoid.gd")
 const RagdollScript := preload("res://scripts/ragdoll.gd")
 
 enum Mode { FROZEN, GROUND, AIR, RAGDOLL, SINK }
+## Splashed down: seconds thrashing at the surface before going under.
+const STRUGGLE_FOR := 3.2
+## Slower than this over a deck's edge, the hands catch it.
+const CLING_SPEED := 8.0
 ## Braking while running out a clean landing, m/s per second.
 const LANDING_FRICTION := 9.0
 
@@ -106,6 +112,15 @@ var sticky := false
 var wings_lost := false
 var ragdoll: Node3D
 ## Held tumble this step (the tumble action, or set by a script).
+var _sink_time := 0.0
+var _spray_time := 0.0
+## The deck under the ragdoll lately (for catching its edge), and when.
+var _deck: Node3D
+var _deck_seen := 0.0
+var _clung := false
+var _cling_time := 0.0
+## From the grip to just inside the rim, where a hanging body scores.
+var _grip_in := Vector3.ZERO
 ## Set for the title reel's good landings: touching a deck feet first runs
 ## it out instead of crashing.
 var soft_landing := false
@@ -187,6 +202,9 @@ func reset(pos: Vector3) -> void:
 	_off_floor = 0.0
 	soft_landing = false
 	_landed_clean = false
+	_deck = null
+	_clung = false
+	_sink_time = 0.0
 	_settle_time = 0.0
 	_stuck = false
 	_last_fwd = Vector3.FORWARD
@@ -302,6 +320,8 @@ func _throw_wing(wing: Node3D, away: Vector3) -> void:
 
 ## Where the camera and scoring should look: the ragdoll torso once landed.
 func focus() -> Vector3:
+	if ragdoll and ragdoll.is_gripping():
+		return ragdoll.grip_point() + _grip_in
 	if ragdoll:
 		return ragdoll.focus()
 	return get_global_transform_interpolated().origin
@@ -562,6 +582,9 @@ func _move(delta: float) -> void:
 
 func _start_ragdoll(vel: Vector3, col: Object) -> void:
 	var grippy := wings_open
+	_deck = null
+	_clung = false
+	_cling_time = 0.0
 	mode = Mode.RAGDOLL
 	has_landed = true
 	_settle_time = 0.0
@@ -585,6 +608,8 @@ func _ragdoll_step(delta: float) -> void:
 	if p.y < 0.4:
 		_splash(p)
 		return
+	if not _clung and not _stuck:
+		_try_cling(delta)
 	# On a moving target, lying still means moving with it.
 	var carrier := _deck_velocity(p)
 	# A swaying deck keeps a loose body shuffling, so allow it more slack.
@@ -593,11 +618,57 @@ func _ragdoll_step(delta: float) -> void:
 	_settle_time = _settle_time + delta if still else 0.0
 	_rest_time += delta
 	var give_up := 12.0 if carrier == Vector3.ZERO else 5.0
-	if _settle_time > 0.8 or _rest_time > give_up or (_stuck and _rest_time > 0.6):
+	if _clung:
+		_cling_time += delta
+	if _settle_time > 0.8 or _rest_time > give_up or (_stuck and _rest_time > 0.6) or _cling_time > 2.5:
 		# Pinned here, so where the body lies is exactly what gets scored.
 		mode = Mode.FROZEN
 		ragdoll.pin()
 		settled.emit()
+
+
+## Watches for the body going slowly over a deck's edge, and catches it.
+func _try_cling(delta: float) -> void:
+	var t: RigidBody3D = ragdoll.torso()
+	var at: Vector3 = t.global_position
+	var space := get_world_3d().direct_space_state
+	var under := _deck_under(space, at, 3.0)
+	if not under.is_empty():
+		_deck = under.collider
+		_deck_seen = 0.0
+		return
+	_deck_seen += delta
+	if _deck == null or not is_instance_valid(_deck) or _deck_seen > 0.8:
+		return
+	if t.linear_velocity.length() > CLING_SPEED:
+		return
+	# Over the edge: step back towards the deck to find its rim.
+	var back: Vector3 = _deck.global_position - at
+	back.y = 0.0
+	if back.length() < 0.01:
+		return
+	back = back.normalized()
+	for i in range(1, 16):
+		var hit := _deck_under(space, at + back * 0.2 * i + Vector3.UP * 2.0, 6.0)
+		if hit.is_empty() or hit.collider != _deck:
+			continue
+		var rim: Vector3 = hit.position
+		if at.y > rim.y + 0.4 or at.y < rim.y - 2.5:
+			return
+		var side: Vector3 = back.cross(Vector3.UP).normalized() * 0.24
+		ragdoll.grab(_deck, rim + side, rim - side)
+		_grip_in = back * 0.6
+		_clung = true
+		clung.emit()
+		return
+
+
+func _deck_under(space: PhysicsDirectSpaceState3D, from: Vector3, depth: float) -> Dictionary:
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * depth, 1)
+	var hit := space.intersect_ray(q)
+	if hit.is_empty() or not (hit.collider is Node and (hit.collider as Node).is_in_group("target")):
+		return {}
+	return hit
 
 
 ## Landed with the Magnet: the body rides its target rather than resting on it.
@@ -650,11 +721,34 @@ func _splash(at: Vector3) -> void:
 	reset_physics_interpolation()
 	_bubbles.emitting = true
 	_spray(at, 80, 6.0, 13.0)
+	_sink_time = 0.0
+	_spray_time = 0.0
+	body.struggle_rate = 9.0
+	if velocity.length() > 0.5:
+		_last_fwd = Vector3(velocity.x, 0, velocity.z).normalized() if Vector2(velocity.x, velocity.z).length() > 0.1 else _last_fwd
 	splashed.emit()
 
 
+## Plunges, bobs back up thrashing for a while, then tires and goes under.
 func _sink_step(delta: float) -> void:
-	velocity = velocity.lerp(Vector3.DOWN * sink_speed, 1.0 - exp(-1.5 * delta))
+	_sink_time += delta
+	var p := global_position
+	if _sink_time < 0.35:
+		velocity = velocity.lerp(Vector3.DOWN * sink_speed, 1.0 - exp(-1.5 * delta))
+	elif _sink_time < STRUGGLE_FOR:
+		# Head and shoulders out, bobbing with each stroke.
+		var bob := -0.5 + 0.12 * sin(_sink_time * 6.0)
+		velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-3.0 * delta))
+		velocity.z = lerpf(velocity.z, 0.0, 1.0 - exp(-3.0 * delta))
+		velocity.y = clampf((bob - p.y) * 4.0, -6.0, 5.0)
+		_spray_time -= delta
+		if _spray_time <= 0.0 and p.y > -1.2:
+			_spray_time = randf_range(0.18, 0.35)
+			_spray(p + Vector3(randf_range(-0.5, 0.5), 0, randf_range(-0.5, 0.5)), 10, 2.0, 4.5)
+	else:
+		# Exhausted: the strokes slow, the arms reach up, and down they go.
+		body.struggle_rate = lerpf(body.struggle_rate, 2.5, 1.0 - exp(-1.5 * delta))
+		velocity = velocity.lerp(Vector3.DOWN * 1.4, 1.0 - exp(-2.0 * delta))
 	global_position += velocity * delta
 
 
@@ -713,7 +807,7 @@ func _process(delta: float) -> void:
 			else:
 				body.set_pose("run")
 		Mode.SINK:
-			body.set_pose("tuck")
+			body.set_pose("struggle")
 
 	if prone > 0.0:
 		target = att
