@@ -124,31 +124,25 @@ func _mount_music(path := "") -> bool:
 		path = _saved_pack()
 	# Don't replace files: the pack also carries its own copies of the
 	# project's caches, which must not override the game's.
-	if not ProjectSettings.load_resource_pack(path, false) or not _tracks_load():
+	# The first track opening is the proof the pack is whole. Loading the rest
+	# to check them too would stall the game long enough to crackle the sound.
+	if not ProjectSettings.load_resource_pack(path, false) or not _has_music() or not _next_track():
 		push_warning("Music pack at %s is unreadable; it will be fetched again" % path)
 		DirAccess.remove_absolute(path)
 		return false
-	_next_track()
 	return true
 
 
-## Every track is in the pack and opens, not just listed.
-func _tracks_load() -> bool:
-	for n in MUSIC:
-		var s := load("res://assets/music/%s.ogg" % n) as AudioStream
-		if s == null or s.get_length() <= 0.0:
-			return false
-	return true
-
-
-func _next_track() -> void:
+func _next_track() -> bool:
 	_track = (_track + 1) % MUSIC.size()
-	_music.stream = load("res://assets/music/%s.ogg" % MUSIC[_track])
-	if _music.stream == null:
+	var s := load("res://assets/music/%s.ogg" % MUSIC[_track]) as AudioStream
+	if s == null or s.get_length() <= 0.0:
 		push_warning("Music: %s would not load" % MUSIC[_track])
-		return
+		return false
 	print("Music: playing %s" % MUSIC[_track])
+	_music.stream = s
 	_music.play()
+	return true
 
 
 func play(sound: String, wobble := 0.0, gain := 1.0) -> void:

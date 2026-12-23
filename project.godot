@@ -11,7 +11,7 @@ boot_splash/show_image=false
 
 [audio]
 
-driver/output_latency.web=100
+driver/output_latency.web=200
 
 [display]
 
